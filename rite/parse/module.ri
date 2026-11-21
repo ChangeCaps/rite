@@ -3,19 +3,19 @@ import 'rite:parse/parser'
 import 'rite:parse/token'
 import 'rite:parse/stmt'
 
-type Module = Module {
+type AstModule = AstModule {
   path  :: str
-  stmts :: [Stmt]
+  stmts :: [AstStmt]
 }
 
-impl Show Module
+impl Show AstModule
   show module = show (stmts module)
 
-parseModule :: str -> Tokens -> Module, Report
+parseModule :: str -> Tokens -> AstModule, Report
 parseModule path tokens =
-  let stmts, report = runParser parseStmts tokens
+  let stmts, report = runParser astStmts tokens
 
-  let module = Module {
+  let module = AstModule {
     path  = path
     stmts = or [] stmts
   }

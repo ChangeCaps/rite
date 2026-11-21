@@ -4,7 +4,7 @@ import 'rite:diagnostic/diagnostic'
 import 'rite:diagnostic/format'
 import 'rite:parse/lex'
 import 'rite:parse/module'
-import 'rite:rename/rename'
+import 'rite:typecheck'
 
 main :: io ()
 main =
@@ -22,16 +22,12 @@ read =
 
   let ts, lexReport = lex source
   let module, parseReport = parseModule 'test.ri' ts
+  let unit, typecheckReport = typecheck [module]
 
-  match rename [module]
+  match unit
     Err err -> lift <| println ('internal error: ' + err)
-    Ok (unit, renameReport) ->
-      lexReport <> parseReport <> renameReport
+    Ok unit ->
+      lexReport <> parseReport <> typecheckReport
         |> formatReport
-        |> println
-        |> lift
-
-      module
-        |> show
         |> println
         |> lift

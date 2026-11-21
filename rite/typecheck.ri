@@ -1,0 +1,56 @@
+import 'std:result'
+import 'std:map'
+
+import 'rite:diagnostic/diagnostic'
+import 'rite:parse/module'
+import 'rite:typecheck/stmt'
+import 'rite:typecheck/env'
+
+type TcState = TcState {
+  report :: Report
+}
+
+type Tc a = Tc (TcState -> TcState, Result str a)
+
+type TcUnit = TcUnit {}
+
+runTc :: Tc a -> (TcState -> TcState, Result str a)
+runTc (Tc f) = f
+
+getState :: Tc TcState
+getState = Tc \state. state, Ok state
+
+setState :: TcState -> Tc ()
+setState state = Tc \_. state, Ok ()
+
+updateState :: (TcState -> TcState) -> Tc ()
+updateState f =
+  let state <- getState
+  setState <| f state
+
+fail :: Diagnostic -> Tc ()
+fail diagnostic = updateState \state.
+  state { report = failure diagnostic <> report state }
+
+panic :: str -> Tc a
+panic msg = Tc \state. state, Err msg
+
+impl Monad Tc
+  (>>=) m f = Tc \state.
+    let state, result = runTc m state
+
+    match result
+      Ok x  -> runTc (f x) state
+      Err e -> state, Err e
+
+  pure x = Tc \state. state, Ok x
+
+typecheck :: [AstModule] -> Result str TcUnit, Report
+typecheck modules =
+  let state = TcState {
+    report = default
+  }
+
+  let unit = TcUnit {}
+
+  Ok unit, report state

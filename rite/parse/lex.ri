@@ -11,11 +11,6 @@ type Lexer = Lexer {
   report :: Report
 }
 
-impl Reporter State Lexer ()
-  mapReport f =
-    let lexer <- get
-    set <| lexer { report = f (report lexer) }
-
 lex :: Source -> Tokens, Report
 lex input =
   let _, lexer = Lexer {
@@ -53,6 +48,13 @@ line =
   lineTokens
   let span <- consume
   addToken (Newline, span)
+
+fail :: Diagnostic -> State Lexer ()
+fail diagnostic =
+  let lexer <- get
+  set <| lexer {
+    report = failure diagnostic <> report lexer
+  }
 
 indents :: [str] -> str -> Span -> State Lexer ()
 indents xs ws span = match xs
@@ -104,7 +106,6 @@ token =
       let span <- consume
       addToken (Unknown, span)
 
-(|) :: State Lexer (Maybe (Token, Span)) -> State Lexer (Maybe (Token, Span)) -> State Lexer (Maybe (Token, Span))
 (|) b a =
   let result <- a
   match result

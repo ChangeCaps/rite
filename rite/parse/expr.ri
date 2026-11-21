@@ -2,191 +2,188 @@ import 'rite:diagnostic/diagnostic'
 import 'rite:parse/parser'
 import 'rite:parse/pat'
 
-type Expr =
-  | Lit   LitExpr Span
-  | Var   VarExpr Span
-  | Let   LetExpr Span
-  | Lam   LamExpr Span
-  | App   AppExpr Span
-  | Seq   SeqExpr Span
-  | Error Span
+type AstExpr =
+  | AstExprLit   AstLitExpr Span
+  | AstExprVar   AstVarExpr Span
+  | AstExprLet   AstLetExpr Span
+  | AstExprLam   AstLamExpr Span
+  | AstExprApp   AstAppExpr Span
+  | AstExprSeq   AstSeqExpr Span
+  | AstExprError Span
 
-type LitExpr = LitExpr {
-  lit :: Lit
+type AstLitExpr = AstLitExpr {
+  lit :: AstLit
 }
 
-type Lit = Int int
+type AstLit = AstLitInt int
 
-type VarExpr = VarExpr {
+type AstVarExpr = AstVarExpr {
   name :: str
 }
 
-type LetExpr = LetExpr {
-  in   :: Expr
+type AstLetExpr = AstLetExpr {
+  in   :: AstExpr
   bind :: bool
-  var  :: Pat
-  out  :: Expr
+  var  :: AstPat
+  out  :: AstExpr
 }
 
-type LamExpr = LamExpr {
-  args :: [Pat]
-  out  :: Expr
+type AstLamExpr = AstLamExpr {
+  args :: [AstPat]
+  out  :: AstExpr
 }
 
-type AppExpr = AppExpr {
-  lam :: Expr
-  arg :: Expr
+type AstAppExpr = AstAppExpr {
+  lam :: AstExpr
+  arg :: AstExpr
 }
 
-type SeqExpr = SeqExpr {
-  lhs :: Expr
-  rhs :: Expr
+type AstSeqExpr = AstSeqExpr {
+  lhs :: AstExpr
+  rhs :: AstExpr
 }
 
-impl Show Lit
-  show lit = match lit
-    Int x -> show x
+impl Show AstLit
+  show Astlit = match Astlit
+    AstLitInt x -> show x
 
-impl Show Expr
+impl Show AstExpr
   show expr = match expr
-    Lit expr _ -> '(Lit '
+    AstExprLit expr _ -> '(Lit '
       + show (lit expr) + ')'
 
-    Var expr _ -> '(Var '
+    AstExprVar expr _ -> '(Var '
       + name expr + ')'
 
-    Let expr _ -> '(Let '
+    AstExprLet expr _ -> '(Let '
       + show (in expr) + ' '
       + show (var expr) + ' '
       + show (bind expr) + ' '
       + show (out expr) + ')'
 
-    Lam expr _ -> '(Lam '
+    AstExprLam expr _ -> '(Lam '
       + show (args expr) + ' '
       + show (out expr) + ')'
 
-    App expr _ -> '(App '
+    AstExprApp expr _ -> '(App '
       + show (lam expr) + ' '
       + show (arg expr) + ')'
 
-    Seq expr _ -> '(Seq '
+    AstExprSeq expr _ -> '(Seq '
       + show (lhs expr) + ' '
       + show (rhs expr) + ')'
 
-    Error _ -> 'Error'
+    AstExprError _ -> 'Error'
 
-exprSpan :: Expr -> Span
-exprSpan expr = match expr
-  Lit _ span -> span
-  Var _ span -> span
-  Let _ span -> span
-  Lam _ span -> span
-  App _ span -> span
-  Seq _ span -> span
-  Error span -> span
+astExprSpan :: AstExpr -> Span
+astExprSpan expr = match expr
+  AstExprLit _ span -> span
+  AstExprVar _ span -> span
+  AstExprLet _ span -> span
+  AstExprLam _ span -> span
+  AstExprApp _ span -> span
+  AstExprSeq _ span -> span
+  AstExprError span -> span
 
-parseExprRecover :: Parser Expr
-parseExprRecover = recover Error parseExpr
+astExprRecover :: Parser AstExpr
+astExprRecover = recover AstExprError astExpr
 
-parseExpr :: Parser Expr
-parseExpr = parseBlockExpr
-  <|> parseAppExpr
+astExpr :: Parser AstExpr
+astExpr = astBlockExpr
+  <|> astAppExpr
   |> named '{expression}'
 
-parseBlockExpr :: Parser Expr
-parseBlockExpr =
+astBlockExpr :: Parser AstExpr
+astBlockExpr =
   lines1
   indent
 
-  let expr <- parseBlock
+  let expr <- astExprBlock
 
   lines0
   dedent
 
   pure expr
 
-parseBlock :: Parser Expr
-parseBlock = parseLetExpr <|> parseSeqExpr
+astExprBlock :: Parser AstExpr
+astExprBlock = astLetExpr <|> astSeqExpr
 
-parseLetExpr :: Parser Expr
-parseLetExpr = spanned Let <|
+astLetExpr :: Parser AstExpr
+astLetExpr = spanned AstExprLet <|
   word 'let'
 
-  let var <- parsePat
+  let var <- astPat
 
-  let bind <- (symbol '=' >> pure false)
-    <|> (symbol '<-' >> pure true)
+  let bind <- astLetBind
 
-  let in <- recover Error parseExpr
+  let in <- recover AstExprError astExpr
 
   lines1
 
-  let out <- recover Error parseBlock
+  let out <- recover AstExprError astExprBlock
 
-  pure <| LetExpr {
+  pure <| AstLetExpr {
     in   = in
     bind = bind
     var  = var
     out  = out
   }
 
-parseSeqExpr :: Parser Expr
-parseSeqExpr =
-  let lhs <- parseExpr
+astLetBind = (symbol '=' >> pure false)
+  <|> (symbol '<-' >> pure true)
+  |> recover \_. false
+
+astSeqExpr =
+  let lhs <- astExpr
   lines0
-  let rhs <- maybe parseBlock
+  let rhs <- maybe astExprBlock
 
   rhs
     |> map \rhs.
-      Seq (SeqExpr {
+      AstExprSeq (AstSeqExpr {
         lhs = lhs
         rhs = rhs
-      }) (exprSpan lhs <> exprSpan rhs)
+      }) (astExprSpan lhs <> astExprSpan rhs)
     |> or lhs
     |> pure
 
-parseAppExpr :: Parser Expr
-parseAppExpr =
-  let lam <- parseTermExpr
-  let args <- many0 parseTermExpr
+astAppExpr =
+  let lam <- astTermExpr
+  let args <- many0 astTermExpr
 
   args
     |> fold lam \arg lam.
-      App (AppExpr {
+      AstExprApp (AstAppExpr {
         lam = lam
         arg = arg
-      }) (exprSpan lam <> exprSpan arg)
+      }) (astExprSpan lam <> astExprSpan arg)
     |> pure
 
-parseTermExpr :: Parser Expr
-parseTermExpr = parseIntExpr
-  <|> parseVarExpr
-  <|> parseLamExpr
+astTermExpr = astIntExpr
+  <|> astVarExpr
+  <|> astLamExpr
 
-parseIntExpr :: Parser Expr
-parseIntExpr = spanned Lit <|
+astIntExpr = spanned AstExprLit <|
   let x <- int
 
-  pure <| LitExpr {
-    lit = Int x
+  pure <| AstLitExpr {
+    lit = AstLitInt x
   }
 
-parseVarExpr :: Parser Expr
-parseVarExpr = spanned Var <|
+astVarExpr = spanned AstExprVar <|
   let name <- ident
 
-  pure <| VarExpr {
+  pure <| AstVarExpr {
     name = name
   }
 
-parseLamExpr :: Parser Expr
-parseLamExpr = spanned Lam <|
+astLamExpr = spanned AstExprLam <|
   symbol '\\'
-  let args <- many1 parsePat
+  let args <- many1 astPat
   symbol '.'
-  let out <- recover Error parseExpr
+  let out <- recover AstExprError astExpr
 
-  pure <| LamExpr {
+  pure <| AstLamExpr {
     args = args
     out  = out
   }

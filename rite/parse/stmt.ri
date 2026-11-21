@@ -5,98 +5,98 @@ import 'rite:parse/kind'
 import 'rite:parse/pat'
 import 'rite:parse/ty'
 
-type Stmt =
-  | Def   DefStmt   Span
-  | Asc   AscStmt   Span
-  | Impl  ImplStmt  Span
-  | Trait TraitStmt Span
-  | Error           Span
+type AstStmt =
+  | AstStmtDef   AstDefStmt   Span
+  | AstStmtAsc   AstAscStmt   Span
+  | AstStmtImpl  AstImplStmt  Span
+  | AstStmtTrait AstTraitStmt Span
+  | AstStmtError Span
 
-type DefStmt = DefStmt {
+type AstDefStmt = AstDefStmt {
   name :: str
-  args :: [Pat]
-  expr :: Expr
+  args :: [AstPat]
+  expr :: AstExpr
 }
 
-type AscStmt = AscStmt {
+type AstAscStmt = AstAscStmt {
   name :: str
-  ty   :: Ty
+  ty   :: AstTy
 }
 
-type ImportStmt = ImportStmt {
+type AstImportStmt = AstImportStmt {
   path  :: str
   alias :: Maybe str
 }
 
-type TypeStmt = TypeStmt {
+type AstTypeStmt = AstTypeStmt {
   name  :: str
   in    :: [str]
 }
 
-type ImplStmt = ImplStmt {
+type AstImplStmt = AstImplStmt {
   name    :: str
-  in      :: Ty
-  members :: [ImplMember]
+  in      :: AstTy
+  members :: [AstImplMember]
 }
 
-type ImplMember = ImplMember {
+type AstImplMember = AstImplMember {
   name :: str
-  args :: [Pat]
-  out  :: Expr
+  args :: [AstPat]
+  out  :: AstExpr
 }
 
-type TraitStmt = TraitStmt {
+type AstTraitStmt = AstTraitStmt {
   name    :: str
   in      :: str
-  kind    :: Maybe Kind
-  members :: [TraitMethod]
+  kind    :: Maybe AstKind
+  members :: [AstTraitMethod]
 }
 
-type TraitMethod = TraitMethod {
+type AstTraitMethod = AstTraitMethod {
   name :: str
-  ty   :: Ty
+  ty   :: AstTy
 }
 
-impl Show Stmt
+impl Show AstStmt
   show stmt = match stmt
-    Def stmt _ -> '(Def '
+    AstStmtDef stmt _ -> '(Def '
       + name stmt + ' '
       + show (args stmt) + ' '
       + show (expr stmt) + ')'
 
-    Asc stmt _ -> '(Asc '
+    AstStmtAsc stmt _ -> '(Asc '
       + name stmt + ' '
       + show (ty stmt) + ')'
 
-    Impl  stmt _ -> '(Impl)'
-    Trait stmt _ -> '(Trait)'
+    AstStmtImpl  stmt _ -> '(Impl)'
+    AstStmtTrait stmt _ -> '(Trait)'
 
-    Error _ -> 'Error'
+    AstStmtError _ -> 'Error'
 
-parseStmts :: Parser [Stmt]
-parseStmts =
+astStmts :: Parser [AstStmt]
+astStmts =
   lines0
   many0 <|
-    let stmt <- recover Error parseStmt
+    let stmt <- recover AstStmtError astStmt
     lines1
     pure stmt
 
-parseStmt :: Parser Stmt
-parseStmt = parseDefStmt
-  <|> parseTraitStmt
+astStmt :: Parser AstStmt
+astStmt = astDefStmt
+  <|> astTraitStmt
   |> named '{statement}'
 
-parseDefStmt = spanned (\f s. f s) <|
+astDefStmt = spanned (\f s. f s) <|
   let name <- ident
 
   let def =
-    let args <- many0 parsePat
+    let args <- many0 astPat
 
     symbol '='
 
-    let expr <- parseExprRecover
+    let expr <- astExprRecover
 
-    pure <| Def (DefStmt {
+    pure <| AstStmtDef (AstDefStmt {
       name = name
       args = args
       expr = expr
@@ -104,36 +104,36 @@ parseDefStmt = spanned (\f s. f s) <|
 
   let asc =
     symbol '::'
-    let ty <- parseTy
+    let ty <- astTy
 
-    pure <| Asc (AscStmt {
+    pure <| AstStmtAsc (AstAscStmt {
       name = name
       ty   = ty
     })
 
   def <|> asc
 
-parseTraitStmt = spanned Trait <|
+astTraitStmt = spanned AstStmtTrait <|
   word 'trait'
 
   let name    <- ident
   let in      <- ident
-  let kind    <- maybe parseKind
-  let members <- parseTraitMembers
+  let kind    <- maybe astKind
+  let members <- astTraitMembers
 
-  pure <| TraitStmt {
+  pure <| AstTraitStmt {
     name    = name
     in      = in
     kind    = kind
     members = members
   }
 
-parseTraitMembers =
+astTraitMembers =
   lines1Recover
   named '{trait members}' indent
 
   let members <- many0 <|
-    let method <- parseTraitMethod
+    let method <- astTraitMethod
       |> map Some
       |> recover \_. None
 
@@ -144,12 +144,12 @@ parseTraitMembers =
 
   members |> flatten |> pure
 
-parseTraitMethod = named '{trait member}' <|
+astTraitMethod = named '{trait member}' <|
   let name <- ident
   symbol '::'
-  let ty <- parseTy
+  let ty <- astTy
 
-  pure <| TraitMethod {
+  pure <| AstTraitMethod {
     name = name
     ty   = ty
   }

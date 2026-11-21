@@ -2,143 +2,143 @@ import 'rite:diagnostic/diagnostic'
 import 'rite:parse/parser'
 import 'rite:parse/kind'
 
-type Ty =
-  | Var   VarTy   Span
-  | Lam   LamTy   Span
-  | Bin   BinTy   Span
-  | App   AppTy   Span
-  | List  ListTy  Span
-  | Where WhereTy Span
-  | Error         Span
+type AstTy =
+  | AstTyVar   AstVarTy   Span
+  | AstTyLam   AstLamTy   Span
+  | AstTyBin   AstBinTy   Span
+  | AstTyApp   AstAppTy   Span
+  | AstTyList  AstListTy  Span
+  | AstTyWhere AstWhereTy Span
+  | AstTyError Span
 
-type VarTy = VarTy {
+type AstVarTy = AstVarTy {
   name :: str
 }
 
-type LamTy = LamTy {
-  in  :: Ty
-  out :: Ty
+type AstLamTy = AstLamTy {
+  in  :: AstTy
+  out :: AstTy
 }
 
-type BinTy = BinTy {
+type AstBinTy = AstBinTy {
   op  :: str
-  lhs :: Ty
-  rhs :: Ty
+  lhs :: AstTy
+  rhs :: AstTy
 }
 
-type AppTy = AppTy {
-  lam :: Ty
-  arg :: Ty
+type AstAppTy = AstAppTy {
+  lam :: AstTy
+  arg :: AstTy
 }
 
-type ListTy = ListTy {
-  item :: Ty
+type AstListTy = AstListTy {
+  item :: AstTy
 }
 
-type WhereTy = WhereTy {
-  for  :: Ty
-  in   :: Ty
-  kind :: Kind
+type AstWhereTy = AstWhereTy {
+  for  :: AstTy
+  in   :: AstTy
+  kind :: AstKind
 }
 
-impl Show Ty
+impl Show AstTy
   show ty = match ty
-    Var ty _ -> '(Var '
+    AstTyVar ty _ -> '(Var '
       + name ty + ')'
 
-    Lam ty _ -> '(Lam '
+    AstTyLam ty _ -> '(Lam '
       + show (in ty) + ' '
       + show (out ty) + ')'
 
-    Bin ty _ -> '(Bin '
+    AstTyBin ty _ -> '(Bin '
       + op ty + ' '
       + show (lhs ty) + ' '
       + show (rhs ty) + ')'
 
-    App ty _ -> '(App '
+    AstTyApp ty _ -> '(App '
       + show (lam ty) + ' '
       + show (arg ty) + ')'
 
-    List ty _ -> '(List '
+    AstTyList ty _ -> '(List '
       + show (item ty) + ')'
 
-    Where ty _ -> '(Where '
+    AstTyWhere ty _ -> '(Where '
       + show (for ty) + ' '
       + show (in ty) + ')'
 
-    Error _ -> 'Error'
+    AstTyError _ -> 'Error'
 
-tySpan :: Ty -> Span
+tySpan :: AstTy -> Span
 tySpan ty  = match ty
-  Var   _ span -> span
-  Lam   _ span -> span
-  Bin   _ span -> span
-  App   _ span -> span
-  List  _ span -> span
-  Where _ span -> span
-  Error   span -> span
+  AstTyVar   _ span -> span
+  AstTyLam   _ span -> span
+  AstTyBin   _ span -> span
+  AstTyApp   _ span -> span
+  AstTyList  _ span -> span
+  AstTyWhere _ span -> span
+  AstTyError   span -> span
 
-parseTy :: Parser Ty
-parseTy = parseWhereTy
+astTy :: Parser AstTy
+astTy = astWhereTy
   |> named '{type}'
 
-parseWhereTy =
-  let for <- parseLamTy
+astWhereTy =
+  let for <- astLamTy
 
   let clauses <- many0 <|
     word 'where'
-    let in <- recover Error parseLamTy
+    let in <- recover AstTyError astLamTy
     symbol '::'
-    let kind <- parseKindRecover
+    let kind <- astKindRecover
     pure (in, kind)
 
   clauses
     |> fold for \in, kind for.
-      Where (WhereTy {
+      AstTyWhere (AstWhereTy {
         for  = for
         in   = in
         kind = kind
       }) (tySpan for <> kindSpan kind)
     |> pure
 
-parseLamTy =
-  let in <- parseAppTy
+astLamTy =
+  let in <- astAppTy
 
   let lam =
     symbol '->'
-    let out <- recover Error parseLamTy
+    let out <- recover AstTyError astLamTy
 
-    pure <| Lam (LamTy {
+    pure <| AstTyLam (AstLamTy {
       in  = in
       out = out
     }) (tySpan in <> tySpan out)
 
   lam <|> pure in
 
-parseAppTy =
-  let lam <- parseTermTy
-  let args <- many0  parseTermTy
+astAppTy =
+  let lam <- astTermTy
+  let args <- many0 astTermTy
 
   args
     |> fold lam \arg lam.
-      App (AppTy {
+      AstTyApp (AstAppTy {
         lam = lam
         arg = arg
       }) (tySpan lam <>  tySpan arg)
     |> pure
 
-parseTermTy = parseVarTy
+astTermTy = astVarTy
 
-parseVarTy = spanned Var <|
+astVarTy = spanned AstTyVar <|
   let name <- ident
 
-  pure <| VarTy {
+  pure <| AstVarTy {
     name = name
   }
 
-parseListTy =  spanned List <|
-  let item <- recover Error parseTy
+astListTy =  spanned AstTyList <|
+  let item <- recover AstTyError astTy
 
-  pure <| ListTy {
+  pure <| AstListTy {
     item = item
   }

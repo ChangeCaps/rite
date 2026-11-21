@@ -182,7 +182,7 @@ impl<'a> State<'a> {
         let type_ = self.unit.tycx.get_type(&expr.type_);
 
         let TypeCons::Tuple(ref cons) = type_.cons else {
-            panic!();
+            panic!("{}", expr.type_);
         };
 
         let args = cons

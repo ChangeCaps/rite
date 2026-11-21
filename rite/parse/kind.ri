@@ -1,36 +1,36 @@
 import 'rite:diagnostic/diagnostic'
 import 'rite:parse/parser'
 
-type Kind =
-  | Var   VarKind   Span
-  | Arity ArityKind Span
-  | Error           Span
+type AstKind =
+  | AstKindVar   AstVarKind   Span
+  | AstKindArity AstArityKind Span
+  | AstKindError           Span
 
-type VarKind = VarKind {
+type AstVarKind = AstVarKind {
   name :: str
 }
 
-type ArityKind = ArityKind {
+type AstArityKind = AstArityKind {
   arity :: int
 }
 
-kindSpan :: Kind -> Span
+kindSpan :: AstKind -> Span
 kindSpan kind = match kind
-  Var   _ span -> span
-  Arity _ span -> span
-  Error   span -> span
+  AstKindVar   _ span -> span
+  AstKindArity _ span -> span
+  AstKindError   span -> span
 
-parseKindRecover :: Parser Kind
-parseKindRecover = recover Error parseKind
+astKindRecover :: Parser AstKind
+astKindRecover = recover AstKindError astKind
 
-parseKind :: Parser Kind
-parseKind = parseVarKind
+astKind :: Parser AstKind
+astKind = astVarKind
   |> named '{kind}'
 
-parseVarKind :: Parser Kind
-parseVarKind = spanned Var <|
+astVarKind :: Parser AstKind
+astVarKind = spanned AstKindVar <|
   let name <- ident
 
-  pure <| VarKind {
+  pure <| AstVarKind {
     name = name
   }

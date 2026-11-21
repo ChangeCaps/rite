@@ -66,9 +66,6 @@ label span message diagnostic =
     labels = label : labels diagnostic
   }
 
-trait Reporter a
-  mapReport :: (Report -> Report) -> a
-
 impl Semigroup Report
   (<>) a b = Report {
     isFailure   = isFailure a || isFailure b
@@ -88,14 +85,6 @@ failure diagnostic =
     isFailure   = true
     diagnostics = [diagnostic]
   }
-
-report :: Diagnostic -> a where a :: Reporter
-report diagnostic = mapReport \report.
-  report { diagnostics = diagnostic : diagnostics report }
-
-fail :: Diagnostic -> a where a :: Reporter
-fail diagnostic = mapReport \report.
-  report <> failure diagnostic
 
 impl Show Span
   show span =
