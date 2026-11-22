@@ -1,6 +1,11 @@
 import 'std:state'
 
 import 'rite:diagnostic/diagnostic'
-import 'rite:parse/module' as parseModule
+import 'rite:parse/module'
 import 'rite:parse/stmt'
 import 'rite:parse/expr'
+import 'rite:typecheck'
+
+tcStmts :: [AstModule] -> Tc ()
+tcStmts modules =
+  pure ()
