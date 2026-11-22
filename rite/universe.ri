@@ -1,0 +1,13 @@
+type Universe = Universe {
+  nextId :: int
+}
+
+type Unique = Unique int
+
+impl Default Universe
+  default = Universe { nextId = 0 }
+
+addUnique :: Universe -> Unique, Universe
+addUnique universe =
+  let id = nextId universe
+  Unique id, universe { nextId = id + 1 }

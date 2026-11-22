@@ -1,4 +1,4 @@
-import 'rite:diagnostic/diagnostic'
+import 'rite:diagnostic'
 import 'rite:parse/parser'
 import 'rite:parse/token'
 import 'rite:parse/stmt'

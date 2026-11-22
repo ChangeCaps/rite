@@ -68,6 +68,12 @@ head xs = match xs
   x : _ -> Some x
   []    -> None
 
+last :: [a] -> Maybe a
+last xs = match xs
+  []     -> None
+  x : [] -> Some x
+  _ : xs -> last xs
+
 join :: str -> [str] -> str
 join sep ss = match ss
   []     -> ''

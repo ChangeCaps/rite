@@ -1,6 +1,6 @@
 import 'std:fs'
 
-import 'rite:diagnostic/diagnostic'
+import 'rite:diagnostic'
 import 'rite:diagnostic/format'
 import 'rite:parse/lex'
 import 'rite:parse/module'

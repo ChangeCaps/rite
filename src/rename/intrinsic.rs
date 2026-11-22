@@ -168,6 +168,33 @@ impl State<'_> {
         self.add_int_bin(scope, "intGt", BinPrim::Gt);
         self.add_int_bin(scope, "intLt", BinPrim::Lt);
 
+        self.add_prim_bin(
+            scope,
+            "intXor",
+            TyPrim::Int,
+            TyPrim::Int,
+            TyPrim::Int,
+            BinPrim::IntXor,
+        );
+
+        self.add_prim_bin(
+            scope,
+            "intShl",
+            TyPrim::Int,
+            TyPrim::Int,
+            TyPrim::Int,
+            BinPrim::IntShl,
+        );
+
+        self.add_prim_bin(
+            scope,
+            "intShr",
+            TyPrim::Int,
+            TyPrim::Int,
+            TyPrim::Int,
+            BinPrim::IntShr,
+        );
+
         self.add_prim_un(
             scope,
             "intStr",

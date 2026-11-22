@@ -1,4 +1,4 @@
-import 'rite:diagnostic/diagnostic'
+import 'rite:diagnostic'
 
 type Tokens = Tokens [Token, Span] Span
 

@@ -1,4 +1,4 @@
-import 'rite:diagnostic/diagnostic'
+import 'rite:diagnostic'
 import 'rite:parse/parser'
 import 'rite:parse/pat'
 
@@ -8,6 +8,7 @@ type AstExpr =
   | AstExprLet   AstLetExpr Span
   | AstExprLam   AstLamExpr Span
   | AstExprApp   AstAppExpr Span
+  | AstExprBin   AstBinExpr Span
   | AstExprSeq   AstSeqExpr Span
   | AstExprError Span
 
@@ -36,6 +37,11 @@ type AstLamExpr = AstLamExpr {
 type AstAppExpr = AstAppExpr {
   lam :: AstExpr
   arg :: AstExpr
+}
+
+type AstBinExpr = AstBinExpr {
+  lhs :: AstExpr
+  rhs :: [str, AstExpr]
 }
 
 type AstSeqExpr = AstSeqExpr {
@@ -69,6 +75,10 @@ impl Show AstExpr
       + show (lam expr) + ' '
       + show (arg expr) + ')'
 
+    AstExprBin expr _ -> '(Bin '
+      + show (lhs expr) + ' '
+      + show (rhs expr) + ')'
+
     AstExprSeq expr _ -> '(Seq '
       + show (lhs expr) + ' '
       + show (rhs expr) + ')'
@@ -82,6 +92,7 @@ astExprSpan expr = match expr
   AstExprLet _ span -> span
   AstExprLam _ span -> span
   AstExprApp _ span -> span
+  AstExprBin _ span -> span
   AstExprSeq _ span -> span
   AstExprError span -> span
 
@@ -90,7 +101,7 @@ astExprRecover = recover AstExprError astExpr
 
 astExpr :: Parser AstExpr
 astExpr = astBlockExpr
-  <|> astAppExpr
+  <|> astBinExpr
   |> named '{expression}'
 
 astBlockExpr :: Parser AstExpr
@@ -118,7 +129,7 @@ astLetExpr = spanned AstExprLet <|
 
   let in <- recover AstExprError astExpr
 
-  lines1
+  lines1Recover
 
   let out <- recover AstExprError astExprBlock
 
@@ -146,6 +157,23 @@ astSeqExpr =
       }) (astExprSpan lhs <> astExprSpan rhs)
     |> or lhs
     |> pure
+
+astBinExpr =
+  let lhs <- astAppExpr
+
+  let rhs <- many0 <|
+    let op  <- operator
+    let rhs <- recover AstExprError astAppExpr
+
+    pure (op, rhs)
+
+  match last rhs
+    None -> pure lhs
+    Some (_, last) ->
+      pure <| AstExprBin (AstBinExpr {
+        lhs = lhs
+        rhs = rhs
+      }) (astExprSpan lhs <> astExprSpan last)
 
 astAppExpr =
   let lam <- astTermExpr

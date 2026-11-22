@@ -1,4 +1,4 @@
-import 'rite:diagnostic/diagnostic'
+import 'rite:diagnostic'
 
 formatReport :: Report -> str
 formatReport report =

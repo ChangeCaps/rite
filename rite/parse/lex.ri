@@ -1,6 +1,6 @@
 import 'std:state'
 
-import 'rite:diagnostic/diagnostic'
+import 'rite:diagnostic'
 import 'rite:parse/token'
 
 type Lexer = Lexer {

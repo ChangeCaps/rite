@@ -1,4 +1,4 @@
-import 'rite:diagnostic/diagnostic'
+import 'rite:diagnostic'
 import 'rite:parse/token'
 
 type Hint =
@@ -147,6 +147,9 @@ int = token Int None
       |> flatten
       |> fold 0 \d x.
         x * 10 + d
+
+operator :: Parser str
+operator = token Symbol None |> map spanText
 
 symbol :: str -> Parser Span
 symbol sym = token Symbol (Some sym)

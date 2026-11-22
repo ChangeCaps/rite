@@ -1,11 +1,104 @@
 import 'std:state'
 
-import 'rite:diagnostic/diagnostic'
+import 'rite:diagnostic'
 import 'rite:parse/module'
 import 'rite:parse/stmt'
 import 'rite:parse/expr'
+import 'rite:parse/pat'
+import 'rite:typecheck/env'
 import 'rite:typecheck'
+import 'rite:universe'
 
-tcStmts :: [AstModule] -> Tc ()
-tcStmts modules =
+type TcMod = TcMod {
+  path :: str
+  env  :: Env
+}
+
+type RegStmts = RegStmts {
+  defs :: [RegDef]
+}
+
+type RegDef = RegDef {
+  unique :: Unique
+  args   :: [AstPat]
+  expr   :: AstExpr
+  span   :: Span
+}
+
+tcModules :: [AstModule] -> Tc ()
+tcModules modules =
+  let regStmts = RegStmts {
+    defs = []
+  }
+
+  let regStmts <- modules
+    |> mfold regStmts \module regStmts.
+      scope <|
+        let regStmts <- stmts module
+          |> reverse
+          |> mfold regStmts regStmt
+
+        let env <- getEnv
+
+        addMod <| TcMod {
+          path = path module
+          env  = env
+        }
+
+        pure regStmts
+
+  regStmts
+    |> defs
+    |> map tcDef
+    |> sequence
+
   pure ()
+
+regStmt stmt regStmts =
+  match stmt
+    AstStmtDef def span ->
+      let def <- regDef def span
+
+      pure <| regStmts {
+        defs = def : defs regStmts
+      }
+
+    _ -> pure regStmts
+
+regDef def span =
+  checkDuplicateValue
+    <| name def
+    <| span
+
+  let name <- newName
+    <| NameDef
+    <| name def
+    <| Some span
+
+  bindName name
+
+  pure <| RegDef {
+    unique = unique name
+    args   = args def
+    expr   = expr def
+    span   = span
+  }
+
+tcDef def =
+  pure ()
+
+checkDuplicateValue name nameSpan =
+  let found <- findLocalValue name
+  match found
+    None -> pure ()
+    Some found ->
+      let diagnostic = 'redefinition of `' + name + '`'
+        |> error
+        |> label nameSpan 'found here'
+
+      match span found
+        None -> fail diagnostic
+        Some span -> diagnostic
+          |> label span 'previously defined here'
+          |> fail
+

@@ -1,4 +1,7 @@
 import 'std:state'
 
-import 'rite:diagnostic/diagnostic'
+import 'rite:diagnostic'
 import 'rite:parse/expr'
+
+type TcExpr =
+  | TcExprError Span

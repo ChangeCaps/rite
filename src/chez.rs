@@ -177,6 +177,10 @@ fn gen_expr(expr: &Expr) -> String {
                     BinPrim::StrFind => "str-find",
                     BinPrim::StrCmp => "str-cmp",
 
+                    BinPrim::IntXor => "int-xor",
+                    BinPrim::IntShl => "int-shl",
+                    BinPrim::IntShr => "int-shr",
+
                     BinPrim::Add(PrimNum::Int) => "int-add",
                     BinPrim::Sub(PrimNum::Int) => "int-sub",
                     BinPrim::Mul(PrimNum::Int) => "int-mul",

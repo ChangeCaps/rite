@@ -2,6 +2,18 @@ import 'std:map'
 
 import 'intrinsic' as intrinsic
 
+xor :: int -> int -> int
+xor x y = intrinsic.intXor x y
+
+shl :: int -> int -> int
+shl x y = intrinsic.intShl x y
+
+shr :: int -> int -> int
+shr x y = intrinsic.intShr x y
+
+neg :: int -> int
+neg x = 0 - x
+
 impl Add int
   (+) a b = intrinsic.intAdd a b
 
@@ -35,7 +47,14 @@ impl Cmp int
     _ -> true
 
 impl Hash int
-  hash x = x
+  hash x =
+    let x = xor x (shr 30 x)
+    let x = x * neg 4658895280553007687
+
+    let x = xor x (shr 27 x)
+    let x = x * neg 7723592293110705685
+
+    xor x (shr 31 x)
 
 impl Show int
   show x = intrinsic.intStr x
