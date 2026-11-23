@@ -8,6 +8,7 @@ import 'rite:parse/ty'
 type AstStmt =
   | AstStmtDef   AstDefStmt   Span
   | AstStmtAsc   AstAscStmt   Span
+  | AstStmtType  AstTypeStmt  Span
   | AstStmtImpl  AstImplStmt  Span
   | AstStmtTrait AstTraitStmt Span
   | AstStmtError Span
@@ -29,8 +30,17 @@ type AstImportStmt = AstImportStmt {
 }
 
 type AstTypeStmt = AstTypeStmt {
-  name  :: str
-  in    :: [str]
+  name :: str
+  args :: [str]
+  adt  :: AstAdt
+}
+
+type AstAdt =
+  | AstAdtUnion [AstVariant]
+
+type AstVariant = AstVariant {
+  name :: str
+  args :: [AstTy]
 }
 
 type AstImplStmt = AstImplStmt {
@@ -47,7 +57,7 @@ type AstImplMember = AstImplMember {
 
 type AstTraitStmt = AstTraitStmt {
   name    :: str
-  in      :: str
+  arg     :: str
   kind    :: Maybe AstKind
   members :: [AstTraitMethod]
 }
@@ -68,6 +78,8 @@ impl Show AstStmt
       + name stmt + ' '
       + show (ty stmt) + ')'
 
+    AstStmtType stmt _ -> '(Type)'
+
     AstStmtImpl  stmt _ -> '(Impl)'
     AstStmtTrait stmt _ -> '(Trait)'
 
@@ -83,6 +95,7 @@ astStmts =
 
 astStmt :: Parser AstStmt
 astStmt = astDefStmt
+  <|> astTypeStmt
   <|> astTraitStmt
   |> named '{statement}'
 
@@ -113,17 +126,48 @@ astDefStmt = spanned (\f s. f s) <|
 
   def <|> asc
 
+astTypeStmt = spanned AstStmtType <|
+  word 'type'
+
+  let name <- ident
+  let args <- many0 ident
+
+  symbol '='
+
+  let adt <- astAdt
+
+  pure <| AstTypeStmt {
+    name = name
+    args = args
+    adt  = adt
+  }
+
+astAdt =
+  let head <- astAdtVariant
+  let tail <- symbol '|' >> astAdtVariant |> many0
+
+  pure <| AstAdtUnion (head : tail)
+
+astAdtVariant =
+  let name <- ident
+  let args <- many0 astTermTy
+
+  pure <| AstVariant {
+    name = name
+    args = args
+  }
+
 astTraitStmt = spanned AstStmtTrait <|
   word 'trait'
 
   let name    <- ident
-  let in      <- ident
+  let arg     <- ident
   let kind    <- maybe astKind
   let members <- astTraitMembers
 
   pure <| AstTraitStmt {
     name    = name
-    in      = in
+    arg     = arg
     kind    = kind
     members = members
   }

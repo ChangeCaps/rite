@@ -1,2 +1,8 @@
-a :: int -> int
-a = 0
+type Unit = Unit
+
+type Foo a = Foo a
+
+trait Bar a
+  bar :: a -> int
+
+fib = bar Unit

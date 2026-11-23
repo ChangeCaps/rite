@@ -1,0 +1,33 @@
+import 'rite:diagnostic'
+import 'rite:parse/pat'
+import 'rite:typecheck/type'
+import 'rite:typecheck/env'
+import 'rite:typecheck'
+
+type TcPat =
+  | TcPatVar TcVarPat
+  | TcPatError
+
+type TcVarPat = TcVarPat {
+  name :: Name
+}
+
+tcPatDown :: AstPat -> Tc (TcPat, Type)
+tcPatDown ast =
+  match ast
+    AstPatVar ast span -> tcVarPatDown ast span
+    _ -> panic ('unimplemented pat ' + show ast)
+
+tcVarPatDown ast span =
+  let name <- newName
+    <| NameVar
+    <| name ast
+    <| Some span
+
+  bindName name
+
+  let pat = TcVarPat {
+    name = name
+  }
+
+  pure <| TcPatVar pat, Var name

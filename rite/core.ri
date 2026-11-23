@@ -1,0 +1,2 @@
+type Core =
+  | Var str

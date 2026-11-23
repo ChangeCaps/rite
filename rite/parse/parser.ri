@@ -186,14 +186,14 @@ many1 :: Parser a -> Parser [a]
 many1 p =
   let head <- p
   let tail <- many0 p
-  pure (tail <> [head])
+  pure (head : tail)
 
 many0 :: Parser a -> Parser [a]
 many0 p =
   let tail =
     let head <- p
     let tail <- many0 p
-    pure (tail <> [head])
+    pure (head : tail)
 
   tail <|> pure []
 

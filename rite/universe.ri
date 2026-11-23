@@ -15,6 +15,9 @@ impl Eq Unique
 impl Hash Unique
   hash (Unique x) = hash x
 
+impl Show Unique
+  show (Unique x) = show x
+
 addUnique :: Universe -> Unique, Universe
 addUnique universe =
   let id = nextId universe

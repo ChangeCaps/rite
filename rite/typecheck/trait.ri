@@ -1,0 +1,45 @@
+import 'std:map'
+
+import 'rite:diagnostic'
+import 'rite:typecheck/type'
+import 'rite:typecheck/env'
+import 'rite:typecheck'
+
+type Trait = Trait {
+  input   :: Name
+  methods :: [Name]
+  impls   :: [Type]
+}
+
+type Method = Method {
+  trait' :: Name
+  ty     :: Type
+}
+
+setTrait :: Name -> Trait -> Tc ()
+setTrait name trait' =
+  updateState \state.
+    state {
+      traits = traits state
+        |> set (unique name) trait'
+    }
+
+getTrait :: Name -> Tc Trait
+getTrait name = getState >>=
+  traits
+    \> get (unique name)
+    \> assertSome
+
+setMethod :: Name -> Method -> Tc ()
+setMethod name method =
+  updateState \state.
+    state {
+      methods = methods state
+        |> set (unique name) method
+    }
+
+getMethod :: Name -> Tc Method
+getMethod name = getState >>=
+  methods
+    \> get (unique name)
+    \> assertSome

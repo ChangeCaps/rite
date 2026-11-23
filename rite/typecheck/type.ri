@@ -1,3 +1,5 @@
+import 'std:map'
+
 import 'rite:diagnostic'
 import 'rite:parse/ty'
 import 'rite:typecheck/kind'
@@ -10,20 +12,20 @@ type Type =
   | Int
   | Real
   | Lam
-  | Type Name
+  | Adt Name
   | Var Name
   | App Type Type
 
 impl Eq Type
   (==) x y = match x, y
-    Io    , Io     -> true
-    Str   , Str    -> true
-    Int   , Int    -> true
-    Real  , Real   -> true
-    Lam   , Lam    -> true
-    Type x, Type y -> x == y
-    Var  x, Var  y -> x == y
-    _     , _      -> false
+    Io   , Io    -> true
+    Str  , Str   -> true
+    Int  , Int   -> true
+    Real , Real  -> true
+    Lam  , Lam   -> true
+    Adt x, Adt y -> x == y
+    Var x, Var y -> x == y
+    _    , _     -> false
 
 ioType :: Type -> Type
 ioType out = App Io out
@@ -41,6 +43,7 @@ tcType ast =
   match ast
     AstTyVar ast span -> tcVarType ast span
     AstTyLam ast span -> tcLamType ast span
+    AstTyApp ast span -> tcAppType ast span 
     _ -> panic 'unimplemented type'
 
 tcVarType ast span =
@@ -55,6 +58,7 @@ tcVarType ast span =
         <| name ast
         <| Some span
 
+      setKind name (default { infer = false })
       bindName name
 
       pure <| Var name
@@ -65,14 +69,40 @@ tcLamType ast span =
 
   pure <| lamType in out
 
+tcAppType ast span =
+  let lam <- tcType (lam ast)
+  let arg <- tcType (arg ast)
+
+  pure <| App lam arg
+
+simplifyType :: Type -> Tc (Type, [Type])
+simplifyType ty =
+  let ty <- substShallow ty
+
+  match ty
+    App lam in ->
+      let ty, args <- simplifyType lam
+      pure <| ty, args <> [in]
+
+    _ -> pure <| ty, []
+
 unify :: Type -> Type -> Span -> Tc ()
 unify lhs rhs span =
   let lhs <- substShallow lhs
   let rhs <- substShallow rhs
 
   match lhs, rhs
-    Var var, ty -> unifyVarType var ty span
-    ty, Var var -> unifyVarType var ty span
+    Var var, ty ->
+      let infer <- isInfer var
+      match infer
+        true  -> unifyVarType var ty span
+        false -> typeMismatch lhs rhs span
+
+    ty, Var var ->
+      let infer <- isInfer var
+      match infer
+        true  -> unifyVarType var ty span
+        false -> typeMismatch lhs rhs span
 
     App lhsLam lhsIn, App rhsLam rhsIn ->
       unify lhsLam rhsLam span
@@ -80,19 +110,194 @@ unify lhs rhs span =
 
     _, _ -> match lhs == rhs
       true  -> pure ()
-      false -> 'type mismatch'
-        |> error
-        |> label span 'here'
-        |> fail
-
-require :: Type -> Kind -> Span -> Tc ()
-require ty kind span =
-  pure ()
+      false -> typeMismatch lhs rhs span
 
 unifyVarType :: Name -> Type -> Span -> Tc ()
 unifyVarType var ty span =
   let kind <- getKind var
   require ty kind span
+  setSubst var ty
+
+typeMismatch lhs rhs span =
+  let lhs <- fmtType lhs
+  let rhs <- fmtType rhs
+
+  let message = 'expected `' + lhs + '` found `' + rhs + '`'
+
+  'type mismatch'
+    |> error
+    |> label span message
+    |> fail
+
+require :: Type -> Kind -> Span -> Tc ()
+require ty kind span =
+  let ty <- substShallow ty
+
+  match ty
+    Var var -> requireVar var kind span
+    other -> requireType other kind span
+
+requireVar var rhs span =
+  traits rhs
+    |> map \t. requireVarTrait var t span
+    |> sequence
+
+  pure ()
+
+requireVarTrait var trait' span =
+  let lhs <- getKind var
+
+  match contains trait' (traits lhs)
+    true -> pure ()
+    false -> match infer lhs
+      true -> updateKind var \kind.
+        kind { traits = trait' : traits kind }
+
+      false -> panic ''
+
+requireType ty kind span =
+  panic ''
+
+doesImplement :: Name -> Type -> Tc bool
+doesImplement trait' ty = pure false
+
+instantiate :: Type -> Tc Type
+instantiate ty =
+  let ty, _ <- instantiateWith default ty
+  pure ty
+
+instantiateWith :: Map Name Type -> Type -> Tc (Type, Map Name Type)
+instantiateWith map ty =
+  let ty <- substShallow ty
+
+  match ty
+    Var var -> match get var map
+      Some ty -> pure <| ty, map
+      None -> instantiateVar map var
+
+    App lam arg ->
+      let lam, map <- instantiateWith map lam
+      let arg, map <- instantiateWith map arg
+
+      pure <| App lam arg, map
+
+    _ -> pure <| ty, map
+
+instantiateVar map var =
+  let newVar <- newName
+    <| kind var
+    <| ident var
+    <| span var
+
+  let newTy = Var newVar
+  let map = set var newTy map
+
+  let kind <- getKind var
+
+  let subst, map <- match subst kind
+    None -> pure <| None, map
+    Some ty ->
+      let ty, map <- instantiateWith map ty
+      pure <| Some ty, map
+
+  setKind newVar <| kind {
+    infer = true
+    subst = subst
+  }
+
+  pure <| newTy, map
+
+fmtType :: Type -> Tc str
+fmtType ty =
+  let vars <- enumerate ty
+  fmtTypeNamed ty vars 0
+
+fmtTypeNamed ty names p =
+  let paren = \p' x. match p > p'
+    true  -> '(' + x + ')'
+    false -> x
+
+  let ty <- substShallow ty
+
+  match ty
+    Io        -> pure 'io'
+    Str       -> pure 'str'
+    Int       -> pure 'int'
+    Real      -> pure 'real'
+    Lam       -> pure '(->)'
+    Adt name  -> pure <| ident name
+    Var name  ->
+      let infer <- isInfer name
+      match infer
+        true  -> pure <| '_' + ident name
+        false -> pure <| ident name
+
+    App _ _ ->
+      let ty, args <- simplifyType ty
+
+      match ty, args
+        Lam, in : out : [] ->
+          let in  <- fmtTypeNamed in names 1
+          let out <- fmtTypeNamed out names 0
+
+          in + ' -> ' + out
+            |> paren 0
+            |> pure
+
+        _, _ ->
+          let args <- ty : args
+            |> map \arg. fmtTypeNamed arg names 2
+            |> sequence
+
+          join ' ' args
+            |> paren 1
+            |> pure
+
+enumerate :: Type -> Tc [Name]
+enumerate ty = enumerateInto ty []
+
+enumerateInto ty vars =
+  let ty <- substShallow ty
+
+  match ty
+    Var var ->
+      let vars = match contains var vars
+        true  -> vars
+        false -> var : vars
+
+      pure vars
+
+    App lam in -> enumerateInto in vars
+      >>= enumerateInto lam
+
+    _ -> pure vars
+
+setInfer :: bool -> Type -> Tc ()
+setInfer infer ty =
+  let ty <- substShallow ty
+
+  match ty
+    Var var ->
+      let kind <- getKind var
+      setKind var (kind { infer = infer })
+
+      match subst kind
+        Some ty -> setInfer infer ty
+        None -> pure ()
+
+    App lam in ->
+      setInfer infer lam
+      setInfer infer in
+
+    _ -> pure ()
+
+setSubst :: Name -> Type -> Tc ()
+setSubst var ty =
+  let kind <- getKind var
+
+  match subst kind
+    Some _ -> panic ''
+    None   -> pure ()
 
   setKind var <| kind {
     subst = Some ty

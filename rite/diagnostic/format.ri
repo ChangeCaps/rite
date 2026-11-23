@@ -25,6 +25,7 @@ formatDiagnostic diagnostic =
   formatHeader diagnostic
     + labels
     + reset
+    + '\n'
 
 formatHeader :: Diagnostic -> str
 formatHeader diagnostic =

@@ -1,16 +1,24 @@
-import 'std:state'
+import 'std:map'
 
 import 'rite:diagnostic'
 import 'rite:parse/expr'
+import 'rite:parse/pat'
+import 'rite:typecheck/trait'
 import 'rite:typecheck/type'
 import 'rite:typecheck/stmt'
+import 'rite:typecheck/kind'
+import 'rite:typecheck/pat'
 import 'rite:typecheck/env'
 import 'rite:typecheck'
 
 type TcExpr =
-  | TcExprLit TcLitExpr
-  | TcExprVar TcVarExpr
-  | TcExprDef TcDefExpr
+  | TcExprLit  TcLitExpr
+  | TcExprVar  TcVarExpr
+  | TcExprDef  TcDefExpr
+  | TcExprLam  TcLamExpr
+  | TcExprApp  TcAppExpr
+  | TcExprMeth TcMethExpr
+  | TcExprCons TcConsExpr
   | TcExprError
 
 type TcLitExpr = TcLitExpr {
@@ -28,6 +36,26 @@ type TcDefExpr = TcDefExpr {
   name :: Name
 }
 
+type TcLamExpr = TcLamExpr {
+  arg :: TcPat
+  out :: TcExpr
+}
+
+type TcAppExpr = TcAppExpr {
+  lam :: TcExpr
+  arg :: TcExpr
+}
+
+type TcMethExpr = TcMethExpr {
+  name   :: Name
+  trait' :: Name
+  input  :: Type
+}
+
+type TcConsExpr = TcConsExpr {
+  name :: Name
+}
+
 tcExprUp :: AstExpr -> Type -> Tc TcExpr
 tcExprUp ast ty =
   match ast
@@ -36,11 +64,32 @@ tcExprUp ast ty =
       unify ty actual (astExprSpan ast)
       pure expr
 
+tcExprArgsDown :: AstExpr -> [AstPat] -> Tc (TcExpr, Type)
+tcExprArgsDown expr args =
+  let args <- args
+    |> map tcPatDown
+    |> sequence
+
+  let expr, ty <- tcExprDown expr
+
+  args
+    |> reverse
+    |> fold (expr, ty) \argPat, argTy expr, ty.
+      let expr = TcLamExpr {
+        arg = argPat
+        out = expr
+      }
+
+      TcExprLam expr, lamType argTy ty
+    |> pure
+
 tcExprDown :: AstExpr -> Tc (TcExpr, Type)
 tcExprDown ast =
   match ast
     AstExprLit ast span -> tcLitExprDown ast span
     AstExprVar ast span -> tcVarExprDown ast span
+    AstExprLam ast span -> tcLamExprDown ast span
+    AstExprApp ast span -> tcAppExprDown ast span
     _ -> panic ('unimplemented expr ' + show ast)
 
 tcLitExprDown ast span =
@@ -57,18 +106,87 @@ tcVarExprDown ast span =
   findValue (name ast) span >>=
     map tcNameExpr \> or (tcErrorExpr (name ast) span)
 
+tcLamExprDown ast span =
+  tcExprArgsDown (out ast) (args ast)
+
+tcAppExprDown ast span =
+  let lam, lamTy <- tcExprDown (lam ast)
+  let arg, argTy <- tcExprDown (arg ast)
+
+  let outTy <- newTypeVar '' (Some span)
+
+  unify
+    <| lamTy
+    <| lamType argTy outTy
+    <| span
+
+  let expr = TcAppExpr {
+    lam = lam
+    arg = arg
+  }
+
+  pure <| TcExprApp expr, outTy
+
 tcNameExpr name =
   match kind name
-    NameDef ->
-      let def <- getDef name
-
-      let expr = TcDefExpr {
-        name = name
-      }
-
-      pure <| TcExprDef expr, ty def
+    NameVar     -> tcVarNameExpr name
+    NameDef     -> tcDefNameExpr name
+    NameMethod  -> tcMethodNameExpr name
+    NameVariant -> tcVariantNameExpr name
 
     _ -> panic 'invalid name kind'
+
+tcVarNameExpr name =
+  let expr = TcVarExpr {
+    name = name
+  }
+
+  pure <| TcExprVar expr, Var name
+
+tcDefNameExpr name =
+  let def <- getDef name
+
+  let expr = TcDefExpr {
+    name = name
+  }
+
+  pure <| TcExprDef expr, ty def
+
+tcMethodNameExpr name =
+  let method <- getMethod name
+
+  let input <- method
+    |> trait'
+    |> getTrait
+    |> map input
+
+  let newName <- newName
+    <| kind input
+    <| ident input
+    <| span input
+
+  let kind <- getKind input
+  setKind newName (kind { infer = true })
+
+  let subst = set input (Var newName) default
+  let ty, _ <- instantiateWith subst (ty method)
+
+  let expr = TcMethExpr {
+    name   = name
+    trait' = trait' method
+    input  = Var newName
+  }
+
+  pure <| TcExprMeth expr, ty
+
+tcVariantNameExpr name =
+  let ty <- instantiate (Var name)
+
+  let expr = TcConsExpr {
+    name = name
+  }
+
+  pure <| TcExprCons expr, ty
 
 tcErrorExpr name span =
   let ty <- newTypeVar

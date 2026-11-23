@@ -6,6 +6,7 @@ import 'rite:parse/stmt'
 import 'rite:parse/expr'
 import 'rite:parse/ty'
 import 'rite:parse/pat'
+import 'rite:typecheck/trait'
 import 'rite:typecheck/expr'
 import 'rite:typecheck/type'
 import 'rite:typecheck/env'
@@ -24,8 +25,10 @@ type TcDef = TcDef {
 }
 
 type RegStmts = RegStmts {
-  defs :: [RegDef]
-  ascs :: [RegAsc]
+  defs   :: [RegDef]
+  ascs   :: [RegAsc]
+  unions :: [RegUnion]
+  traits :: [RegTrait]
 }
 
 type RegDef = RegDef {
@@ -43,12 +46,55 @@ type RegAsc = RegAsc {
   span :: Span
 }
 
+type RegUnion = RegUnion {
+  mod      :: Unique
+  name     :: Name
+  args     :: [str]
+  variants :: [RegVariant]
+  span     :: Span
+}
+
+type RegTrait = RegTrait {
+  mod     :: Unique
+  name    :: Name
+  arg     :: str
+  methods :: [RegMethod]
+  span    :: Span
+}
+
+type RegMethod = RegMethod {
+  name :: Name
+  ty   :: AstTy
+}
+
+type RegVariant = RegVariant {
+  name :: Name
+  args :: [AstTy]
+}
+
 tcModules :: [AstModule] -> Tc ()
 tcModules modules =
   let regStmts = RegStmts {
-    defs = []
-    ascs = []
+    defs   = []
+    ascs   = []
+    unions = []
+    traits = []
   }
+
+  let ioName  <- newName NameType 'io' None
+  let strName  <- newName NameType 'str' None
+  let intName  <- newName NameType 'int' None
+  let realName <- newName NameType 'real' None
+
+  setSubst ioName   Io
+  setSubst strName  Str
+  setSubst intName  Int
+  setSubst realName Real
+
+  bindName ioName
+  bindName strName
+  bindName intName
+  bindName realName
 
   let modules <- modules
     |> map \module.
@@ -73,6 +119,16 @@ tcModules modules =
         pure regStmts
 
   regStmts
+    |> unions
+    |> map tcUnion
+    |> sequence
+
+  regStmts
+    |> traits
+    |> map tcTrait
+    |> sequence
+
+  regStmts
     |> ascs
     |> map tcAsc
     |> sequence
@@ -86,23 +142,43 @@ tcModules modules =
 
 regStmt mod stmt regStmts =
   match stmt
-    AstStmtDef def span ->
-      let def <- regDef mod def span
+    AstStmtDef stmt span ->
+      let def <- regDef mod stmt span
 
       pure <| regStmts {
         defs = def : defs regStmts
       }
 
-    AstStmtAsc asc span ->
+    AstStmtAsc stmt span ->
       let asc = RegAsc {
         mod  = mod
-        name = name asc
-        ty   = ty asc
+        name = name stmt
+        ty   = ty stmt
         span = span
       }
 
       pure <| regStmts {
         ascs = asc : ascs regStmts
+      }
+
+    AstStmtType stmt span -> match adt stmt
+      AstAdtUnion variants ->
+        let union <- regUnion
+          <| mod
+          <| name stmt
+          <| args stmt
+          <| variants
+          <| span
+
+        pure <| regStmts {
+          unions = union : unions regStmts
+        }
+
+    AstStmtTrait stmt span ->
+      let trait_ <- regTrait mod stmt span
+
+      pure <| regStmts {
+        traits = trait_ : traits regStmts
       }
 
     _ -> pure regStmts
@@ -133,25 +209,163 @@ regDef mod def span =
     span = span
   }
 
-tcAsc asc = scopeMod (mod asc) <|
-  let found <- findLocalValue (name asc)
-  let ty <- tcType (ty asc)
+regUnion mod adtName adtArgs variants span =
+  checkDuplicateType adtName span
+
+  let adtName <- newName
+    <| NameType
+    <| adtName
+    <| Some span
+
+  bindName adtName
+
+  let variants <- variants
+    |> map \variant.
+      checkDuplicateValue (name variant) span
+
+      let name <- newName
+        <| NameVariant
+        <| name variant
+        <| Some span
+
+      bindName name
+
+      pure <| RegVariant {
+        name = name
+        args = args variant
+      }
+    |> sequence
+
+  pure <| RegUnion {
+    mod      = mod
+    name     = adtName
+    args     = adtArgs
+    variants = variants
+    span     = span
+  }
+
+regTrait mod stmt span =
+  let traitName <- newName
+    <| NameTrait
+    <| name stmt
+    <| Some span
+
+  bindName traitName
+
+  let methods <- members stmt
+    |> map \member.
+      let methodName <- newName
+        <| NameMethod
+        <| name member
+        <| Some span
+
+      bindName methodName
+
+      pure <| RegMethod {
+        name = methodName
+        ty   = ty member
+      }
+    |> sequence
+
+  pure <| RegTrait {
+    mod     = mod
+    name    = traitName
+    arg     = arg stmt
+    methods = methods
+    span    = span
+  }
+
+tcUnion reg = scopeMod (mod reg) <|
+  let ty = Adt (name reg)
+  setSubst (name reg) ty
+
+  let ty <- args reg
+    |> mfold ty \arg ty.
+      let name <- newName
+        <| NameType
+        <| arg
+        <| None
+
+      bindName name
+
+      pure <| App ty (Var name)
+
+  variants reg
+    |> map \variant.
+      let ty <- args variant
+        |> map tcType
+        |> sequence
+        |> map reverse
+        |> map <| fold ty lamType
+
+      setSubst (name variant) ty
+
+      pure ()
+    |> sequence
+    >> pure ()
+
+tcTrait reg = scopeMod (mod reg) <|
+  let input <- newName
+    <| NameType
+    <| arg reg
+    <| Some (span reg)
+
+  setTrait <| name reg <| Trait {
+    input   = input
+    impls   = []
+    methods = methods reg
+      |> map name
+  }
+
+  require
+    <| Var input
+    <| default { traits = [name reg] }
+    <| span reg
+
+  methods reg
+    |> map \method.
+      let ty <- tcType (ty method)
+
+      setMethod <| name method <| Method {
+        trait' = name reg
+        ty     = ty
+      }
+    |> sequence
+
+tcAsc reg = scopeMod (mod reg) <|
+  let found <- findLocalValue (name reg)
+  let ty <- tcType (ty reg)
 
   match found
     Some name -> match kind name
-      NameDef -> unify (Var name) ty (span asc)
+      NameDef -> unify (Var name) ty (span reg)
       _ -> panic 'invalid name kind'
 
-    None -> 'undefined variable `' + name asc + '`'
+    None -> 'undefined variable `' + name reg + '`'
       |> error
-      |> label (span asc) 'found in ascription here'
+      |> label (span reg) 'found in ascription here'
       |> fail
 
-tcDef def = scopeMod (mod def) <|
-  let expr, ty <- tcExprDown (expr def)
-  unify (Var (name def)) ty (span def)
+tcDef reg = scopeMod (mod reg) <|
+  let expr, ty <- tcExprArgsDown (expr reg) (args reg)
+  unify <| Var (name reg) <| ty <| span reg
 
   pure ()
+
+checkDuplicateType name nameSpan =
+  let found <- findLocalType name
+  match found
+    None -> pure ()
+    Some found ->
+      let diagnostic = 'redefinition of `' + name + '`'
+        |> error
+        |> label nameSpan 'found here'
+
+      match span found
+        None -> fail diagnostic
+        Some span -> diagnostic
+          |> label span 'previously defined here'
+          |> fail
 
 checkDuplicateValue name nameSpan =
   let found <- findLocalValue name

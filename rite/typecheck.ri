@@ -3,6 +3,7 @@ import 'std:map'
 
 import 'rite:diagnostic'
 import 'rite:parse/module'
+import 'rite:typecheck/trait'
 import 'rite:typecheck/stmt'
 import 'rite:typecheck/kind'
 import 'rite:typecheck/env'
@@ -15,6 +16,8 @@ type TcState = TcState {
   mods     :: Map Unique TcMod
   defs     :: Map Unique TcDef
   kinds    :: Map Unique Kind
+  traits   :: Map Unique Trait
+  methods  :: Map Unique Method
   env      :: Env
 }
 
@@ -31,6 +34,8 @@ typecheck modules =
     mods     = default
     defs     = default
     kinds    = default
+    traits   = default
+    methods  = default
     env      = default
   }
 

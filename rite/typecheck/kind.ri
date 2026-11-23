@@ -5,13 +5,17 @@ import 'rite:typecheck/type'
 import 'rite:typecheck'
 
 type Kind = Kind {
-  subst :: Maybe Type
+  infer  :: bool
+  subst  :: Maybe Type
+  traits :: [Name]
 }
 
 impl Default Kind
   default =
     Kind {
-      subst = default
+      infer  = true
+      subst  = default
+      traits = []
     }
 
 getKind :: Name -> Tc Kind
@@ -28,3 +32,11 @@ setKind name kind =
       kinds = kinds state
         |> set (unique name) kind
     }
+
+updateKind :: Name -> (Kind -> Kind) -> Tc ()
+updateKind name f =
+  let kind <- getKind name
+  setKind name (f kind)
+
+isInfer :: Name -> Tc bool
+isInfer = getKind \> map infer

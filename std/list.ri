@@ -4,7 +4,9 @@ impl Default [a]
   default = []
 
 impl Functor ([])
-  map f xs = mapInto f xs []
+  map f xs = match xs
+    x : xs -> f x : map f xs
+    [] -> []
 
 trait Sequence a
   len :: a -> int
@@ -21,7 +23,10 @@ impl Sequence [a]
     _ : xs -> 1 + len xs
     []     -> 0
 
-  take n xs = takeInto n xs []
+  take n xs = match n, xs
+    0, _      -> []
+    _, []     -> []
+    _, x : xs -> x : take (n - 1) xs
 
   skip n xs = match n
     0 -> xs
@@ -30,7 +35,7 @@ impl Sequence [a]
       [] -> []
 
 impl Semigroup [a]
-  (<>) x y = append x y
+  (<>) x y = append y x
 
 impl Show [a] where a :: Show
   show xs =
@@ -40,13 +45,8 @@ impl Show [a] where a :: Show
 
     '[' + xs + ']'
 
-mapInto f xs ys =
-  match xs
-    x : xs -> mapInto f xs (f x : ys)
-    [] -> ys
-
 append :: [a] -> [a] -> [a]
-append xs ys = match xs
+append ys xs = match xs
   x : xs -> x : append xs ys
   []     -> ys
 
@@ -59,12 +59,6 @@ flatten xs = match xs
     Some x -> x : flatten xs
     None   -> flatten xs
   [] -> []
-
-takeInto n xs ys = match n
-  0 -> ys
-  _ -> match xs
-    x : xs -> takeInto (n - 1) xs (x : ys)
-    [] -> ys
 
 head :: [a] -> Maybe a
 head xs = match xs
