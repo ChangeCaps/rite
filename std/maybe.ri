@@ -25,6 +25,9 @@ impl Eq Maybe a where a :: Eq
     None  , None   -> true
     _     , _      -> false
 
+impl Default Maybe a
+  default = None
+
 or ::  a -> Maybe a -> a
 or y x = match x
   Some x -> x

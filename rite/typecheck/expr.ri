@@ -2,6 +2,77 @@ import 'std:state'
 
 import 'rite:diagnostic'
 import 'rite:parse/expr'
+import 'rite:typecheck/type'
+import 'rite:typecheck/stmt'
+import 'rite:typecheck/env'
+import 'rite:typecheck'
 
 type TcExpr =
-  | TcExprError Span
+  | TcExprLit TcLitExpr
+  | TcExprVar TcVarExpr
+  | TcExprDef TcDefExpr
+  | TcExprError
+
+type TcLitExpr = TcLitExpr {
+  lit :: TcLit
+}
+
+type TcLit =
+  | TcLitInt int
+
+type TcVarExpr = TcVarExpr {
+  name :: Name
+}
+
+type TcDefExpr = TcDefExpr {
+  name :: Name
+}
+
+tcExprUp :: AstExpr -> Type -> Tc TcExpr
+tcExprUp ast ty =
+  match ast
+    _ ->
+      let expr, actual <- tcExprDown ast
+      unify ty actual (astExprSpan ast)
+      pure expr
+
+tcExprDown :: AstExpr -> Tc (TcExpr, Type)
+tcExprDown ast =
+  match ast
+    AstExprLit ast span -> tcLitExprDown ast span
+    AstExprVar ast span -> tcVarExprDown ast span
+    _ -> panic ('unimplemented expr ' + show ast)
+
+tcLitExprDown ast span =
+  let lit, ty = match lit ast
+    AstLitInt x -> TcLitInt x, Int
+
+  let expr = TcLitExpr {
+    lit = lit
+  }
+
+  pure <| TcExprLit expr, ty
+
+tcVarExprDown ast span =
+  findValue (name ast) span >>=
+    map tcNameExpr \> or (tcErrorExpr (name ast) span)
+
+tcNameExpr name =
+  match kind name
+    NameDef ->
+      let def <- getDef name
+
+      let expr = TcDefExpr {
+        name = name
+      }
+
+      pure <| TcExprDef expr, ty def
+
+    _ -> panic 'invalid name kind'
+
+tcErrorExpr name span =
+  let ty <- newTypeVar
+    <| name
+    <| Some span
+
+  pure <| TcExprError, ty

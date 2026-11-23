@@ -1,0 +1,30 @@
+import 'std:map'
+
+import 'rite:typecheck/env'
+import 'rite:typecheck/type'
+import 'rite:typecheck'
+
+type Kind = Kind {
+  subst :: Maybe Type
+}
+
+impl Default Kind
+  default =
+    Kind {
+      subst = default
+    }
+
+getKind :: Name -> Tc Kind
+getKind name = getState >>=
+  kinds
+    \> get (unique name)
+    \> or default
+    \> pure
+
+setKind :: Name -> Kind -> Tc ()
+setKind name kind =
+  updateState \state.
+    state {
+      kinds = kinds state
+        |> set (unique name) kind
+    }

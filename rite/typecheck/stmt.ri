@@ -1,10 +1,13 @@
-import 'std:state'
+import 'std:map'
 
 import 'rite:diagnostic'
 import 'rite:parse/module'
 import 'rite:parse/stmt'
 import 'rite:parse/expr'
+import 'rite:parse/ty'
 import 'rite:parse/pat'
+import 'rite:typecheck/expr'
+import 'rite:typecheck/type'
 import 'rite:typecheck/env'
 import 'rite:typecheck'
 import 'rite:universe'
@@ -14,38 +17,65 @@ type TcMod = TcMod {
   env  :: Env
 }
 
+type TcDef = TcDef {
+  ty   :: Type
+  expr :: TcExpr
+  span :: Span
+}
+
 type RegStmts = RegStmts {
   defs :: [RegDef]
+  ascs :: [RegAsc]
 }
 
 type RegDef = RegDef {
-  unique :: Unique
-  args   :: [AstPat]
-  expr   :: AstExpr
-  span   :: Span
+  mod  :: Unique
+  name :: Name
+  args :: [AstPat]
+  expr :: AstExpr
+  span :: Span
+}
+
+type RegAsc = RegAsc {
+  mod  :: Unique
+  name :: str
+  ty   :: AstTy
+  span :: Span
 }
 
 tcModules :: [AstModule] -> Tc ()
 tcModules modules =
   let regStmts = RegStmts {
     defs = []
+    ascs = []
   }
 
+  let modules <- modules
+    |> map \module.
+      let unique <- newUnique
+      setImp (path module) unique
+      pure <| module, unique
+    |> sequence
+
   let regStmts <- modules
-    |> mfold regStmts \module regStmts.
+    |> mfold regStmts \module, unique regStmts.
       scope <|
         let regStmts <- stmts module
           |> reverse
-          |> mfold regStmts regStmt
+          |> mfold regStmts (regStmt unique)
 
         let env <- getEnv
-
-        addMod <| TcMod {
+        setMod <| unique <| TcMod {
           path = path module
           env  = env
         }
 
         pure regStmts
+
+  regStmts
+    |> ascs
+    |> map tcAsc
+    |> sequence
 
   regStmts
     |> defs
@@ -54,18 +84,30 @@ tcModules modules =
 
   pure ()
 
-regStmt stmt regStmts =
+regStmt mod stmt regStmts =
   match stmt
     AstStmtDef def span ->
-      let def <- regDef def span
+      let def <- regDef mod def span
 
       pure <| regStmts {
         defs = def : defs regStmts
       }
 
+    AstStmtAsc asc span ->
+      let asc = RegAsc {
+        mod  = mod
+        name = name asc
+        ty   = ty asc
+        span = span
+      }
+
+      pure <| regStmts {
+        ascs = asc : ascs regStmts
+      }
+
     _ -> pure regStmts
 
-regDef def span =
+regDef mod def span =
   checkDuplicateValue
     <| name def
     <| span
@@ -75,16 +117,40 @@ regDef def span =
     <| name def
     <| Some span
 
+  setDef name <| TcDef {
+    ty   = Var name
+    expr = TcExprError
+    span = span
+  }
+
   bindName name
 
   pure <| RegDef {
-    unique = unique name
-    args   = args def
-    expr   = expr def
-    span   = span
+    mod  = mod
+    name = name
+    args = args def
+    expr = expr def
+    span = span
   }
 
-tcDef def =
+tcAsc asc = scopeMod (mod asc) <|
+  let found <- findLocalValue (name asc)
+  let ty <- tcType (ty asc)
+
+  match found
+    Some name -> match kind name
+      NameDef -> unify (Var name) ty (span asc)
+      _ -> panic 'invalid name kind'
+
+    None -> 'undefined variable `' + name asc + '`'
+      |> error
+      |> label (span asc) 'found in ascription here'
+      |> fail
+
+tcDef def = scopeMod (mod def) <|
+  let expr, ty <- tcExprDown (expr def)
+  unify (Var (name def)) ty (span def)
+
   pure ()
 
 checkDuplicateValue name nameSpan =
@@ -102,3 +168,43 @@ checkDuplicateValue name nameSpan =
           |> label span 'previously defined here'
           |> fail
 
+setImp :: str -> Unique -> Tc ()
+setImp path unique =
+  updateState \state.
+    state {
+      imps = imps state
+        |> set path unique
+    }
+
+setDef :: Name -> TcDef -> Tc ()
+setDef name def =
+  updateState \state.
+    state {
+      defs = defs state
+        |> set (unique name) def
+    }
+
+getDef :: Name -> Tc TcDef
+getDef name = getState
+  |> map defs
+  |> map <| get (unique name)
+  >>= assertSome
+
+setMod :: Unique -> TcMod -> Tc ()
+setMod unique mod =
+  updateState \state.
+    state {
+      mods = mods state
+        |> set unique mod
+    }
+
+getMod :: Unique -> Tc TcMod
+getMod unique = getState
+  |> map mods
+  |> map (get unique)
+  >>= assertSome
+
+scopeMod :: Unique -> Tc a -> Tc a
+scopeMod unique m =
+  let env <- getMod unique |> map env
+  setEnv env >> m |> scope

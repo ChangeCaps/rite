@@ -155,6 +155,8 @@ fn gen_expr(expr: &Expr) -> String {
                 let prim = match prim {
                     UnPrim::IoPure => "io-pure",
                     UnPrim::StrLen => "str-len",
+                    UnPrim::StrHash => "str-hash",
+                    UnPrim::IntHash => "int-hash",
 
                     UnPrim::Str(PrimNum::Int) => "str-int",
                     UnPrim::Str(PrimNum::Real) => "str-real",

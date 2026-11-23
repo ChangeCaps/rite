@@ -2,7 +2,9 @@
 pub enum UnPrim {
     IoPure,
     StrLen,
+    StrHash,
     Str(PrimNum),
+    IntHash,
 }
 
 #[derive(Clone, Copy, Debug, PartialOrd, Ord, PartialEq, Eq, Hash)]

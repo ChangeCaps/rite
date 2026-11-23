@@ -39,8 +39,38 @@
 (define (int-sub x y) (- (force x) (force y)))
 (define (int-mul x y) (* (force x) (force y)))
 (define (int-div x y) (/ (force x) (force y)))
+(define (int-xor x y) (bitwise-xor (force x) (force y)))
+(define (int-shl x y) (bitwise-arithmetic-shift (force x) (force y)))
+(define (int-shr x y) (bitwise-arithmetic-shift (force x) (- (force y))))
 (define (int-gt x y) (if (> (force x) (force y)) 1 0))
 (define (int-lt x y) (if (< (force x) (force y)) 1 0))
+
+(define MASK64 (- (expt 2 64) 1))
+
+(define (u64 x)
+  (bitwise-and x MASK64))
+
+(define (int-hash x)
+  (let* ((z1 (u64 (+ (force x) #x9e3779b97f4a7c15)))
+         (z2 (u64 (* (bitwise-xor z1
+                                  (bitwise-arithmetic-shift z1 -30))
+                     #xbf58476d1ce4e5b9)))
+         (z3 (u64 (* (bitwise-xor z2
+                                  (bitwise-arithmetic-shift z2 -27))
+                     #x94d049bb133111eb))))
+    (u64 (bitwise-xor z3
+                      (bitwise-arithmetic-shift z3 -31)))))
+
+(define (str-hash str)
+  (let ((str (force str)))
+  (let loop ((i 0)
+             (hash #xcbf29ce484222325))
+    (if (= i (string-length str))
+        hash
+        (loop (+ i 1)
+              (u64 (* (bitwise-xor hash
+                                   (char->integer (string-ref str i)))
+                      #x100000001b3)))))))
 
 (define (str-int x) (number->string (force x)))
 (define (str-len x) (string-length (force x)))

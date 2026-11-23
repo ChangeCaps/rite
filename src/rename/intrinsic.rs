@@ -42,6 +42,7 @@ impl State<'_> {
 
     fn add_str_intrinsics(&mut self, scope: &mut Scope) {
         self.add_str_len(scope);
+        self.add_str_hash(scope);
         self.add_str_concat(scope);
         self.add_str_take(scope);
         self.add_str_skip(scope);
@@ -91,6 +92,16 @@ impl State<'_> {
             TyPrim::Str,
             TyPrim::Int,
             UnPrim::StrLen,
+        );
+    }
+
+    fn add_str_hash(&mut self, scope: &mut Scope) {
+        self.add_prim_un(
+            scope,
+            "strHash",
+            TyPrim::Str,
+            TyPrim::Int,
+            UnPrim::StrHash,
         );
     }
 
@@ -193,6 +204,14 @@ impl State<'_> {
             TyPrim::Int,
             TyPrim::Int,
             BinPrim::IntShr,
+        );
+
+        self.add_prim_un(
+            scope,
+            "intHash",
+            TyPrim::Int,
+            TyPrim::Int,
+            UnPrim::IntHash,
         );
 
         self.add_prim_un(

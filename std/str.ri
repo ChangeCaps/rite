@@ -1,3 +1,5 @@
+import 'std:map'
+
 import 'intrinsic' as intrinsic
 
 impl Show str
@@ -13,6 +15,9 @@ impl Sequence str
   len s = intrinsic.strLen s
   take n s = intrinsic.strTake n s
   skip n s = intrinsic.strSkip n s
+
+impl Hash str
+  hash s = intrinsic.strHash s
 
 slice :: int -> int -> str -> str
 slice start end = skip start \> take (end - start)

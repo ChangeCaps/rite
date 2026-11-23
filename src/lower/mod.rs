@@ -419,8 +419,13 @@ impl<'a> State<'a> {
             return arm.output;
         };
 
-        let row = rows.first().unwrap();
-        let pat = row.pats.last().unwrap();
+        let pat = rows
+            .iter()
+            .find_map(|row| match row.pats.last().unwrap() {
+                Pat::Bind(_) => None,
+                pat => Some(pat),
+            })
+            .unwrap_or(rows.first().unwrap().pats.last().unwrap());
 
         let mut expr = match pat {
             Pat::Str(..) => self.bind_str(input.clone(), inputs, rows.clone()),

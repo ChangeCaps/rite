@@ -1,5 +1,8 @@
 type [] a = [] | (:) a [a]
 
+impl Default [a]
+  default = []
+
 impl Functor ([])
   map f xs = mapInto f xs []
 

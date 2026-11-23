@@ -1,11 +1,19 @@
+import 'std:map'
+
 type Universe = Universe {
   nextId :: int
 }
 
-type Unique = Unique int
-
 impl Default Universe
   default = Universe { nextId = 0 }
+
+type Unique = Unique int
+
+impl Eq Unique
+  (==) (Unique x) (Unique y) = x == y
+
+impl Hash Unique
+  hash (Unique x) = hash x
 
 addUnique :: Universe -> Unique, Universe
 addUnique universe =

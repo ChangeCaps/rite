@@ -1,6 +1,0 @@
-import 'rite:diagnostic'
-import 'rite:parse/ty'
-import 'rite:typecheck'
-
-type TcTy =
-  | TcTyError Span
