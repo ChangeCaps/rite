@@ -322,6 +322,8 @@ tcTrait reg = scopeMod (mod reg) <|
     <| default { traits = [name reg] }
     <| span reg
 
+  bindName input
+
   methods reg
     |> map \method.
       let ty <- tcType (ty method)

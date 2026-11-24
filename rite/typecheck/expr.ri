@@ -168,8 +168,8 @@ tcMethodNameExpr name =
   let kind <- getKind input
   setKind newName (kind { infer = true })
 
-  let subst = set input (Var newName) default
-  let ty, _ <- instantiateWith subst (ty method)
+  let map = set input (Var newName) default
+  let ty, _ <- instantiateWith map (ty method)
 
   let expr = TcMethExpr {
     name   = name

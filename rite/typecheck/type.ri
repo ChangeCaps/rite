@@ -2,6 +2,7 @@ import 'std:map'
 
 import 'rite:diagnostic'
 import 'rite:parse/ty'
+import 'rite:typecheck/trait'
 import 'rite:typecheck/kind'
 import 'rite:typecheck/env'
 import 'rite:typecheck'
@@ -91,7 +92,10 @@ unify lhs rhs span =
   let lhs <- substShallow lhs
   let rhs <- substShallow rhs
 
-  match lhs, rhs
+  let fmtLhs <- fmtType lhs
+  let fmtRhs <- fmtType rhs
+
+  match lhs, rhs |> trace (show fmtLhs + ' == ' + show fmtRhs)
     Var var, ty ->
       let infer <- isInfer var
       match infer
@@ -155,11 +159,35 @@ requireVarTrait var trait' span =
 
       false -> panic ''
 
-requireType ty kind span =
-  panic ''
+requireType ty rhs span =
+  traits rhs
+    |> map \t. requireTypeTrait ty t span
+    |> sequence
+
+  pure ()
+
+requireTypeTrait ty trait' span =
+  let implements <- doesImplement trait' ty
+  match implements
+    true -> pure ()
+    false -> panic ''
 
 doesImplement :: Name -> Type -> Tc bool
-doesImplement trait' ty = pure false
+doesImplement trait' ty =
+  let trait' <- getTrait trait'
+
+  impls trait'
+    |> map (matches ty)
+    |> sequence
+    |> map (any \x. x)
+
+matches :: Type -> Type -> Tc bool
+matches lhs rhs =
+  let lhs <- substShallow lhs
+  let rhs <- substShallow rhs
+
+  match lhs, rhs
+    lhs, rhs -> pure (lhs == rhs)
 
 instantiate :: Type -> Tc Type
 instantiate ty =
