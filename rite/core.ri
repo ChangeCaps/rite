@@ -1,2 +1,95 @@
-type Core =
-  | Var str
+import 'std:map'
+
+import 'rite:universe'
+
+type Program = Program [Id, Expr] Expr
+
+type Expr =
+  | Var Id
+  | Lit Lit
+  | Lam Id Expr
+  | App Expr Expr
+  | Let Expr Id Expr
+  | Cons Id [Expr]
+  | Case Expr Case (Maybe Expr)
+
+type Id = Id str Unique
+
+type Lit =
+  | Str str
+  | Int int
+  | Real real
+
+type Case =
+  | CaseCons [Id [Id] Expr]
+  | CaseLit [Lit Expr]
+
+impl Hash Id
+  hash (Id _ unique) = hash unique
+
+impl Show Id
+  show (Id name id) = match name
+    '' -> '_' + show id
+    _  -> name
+
+impl Show Lit
+  show lit = match lit
+    Str  s -> '\'' + s + '\''
+    Int  x -> show x
+    Real x -> '{real}'
+
+impl Show Program
+  show (Program globals expr) =
+    let globals = globals
+      |> map \id, expr.
+        show id + ' = ' + show expr
+      |> map indent
+      |> join '\n\n'
+
+    'letrec\n' + globals + '\nin\n' + indent (show expr)
+
+impl Show Expr
+  show expr = showPrec 0 expr
+
+showPrec p expr =
+  let paren = \p' s. match p > p'
+    true -> '(' + s + ')'
+    false -> s
+
+  match expr
+    Var var -> show var
+    Lit lit -> show lit
+
+    Lam var expr ->
+      let expr = showPrec 0 expr
+
+      match isMultiline expr
+        true -> '\\' + show var + '.\n' + indent expr
+          |> paren 0
+
+        false -> '\\' + show var + '. ' + expr
+          |> paren 0
+
+    App lam arg ->
+      showPrec 2 lam + ' ' + showPrec 2 arg
+        |> paren 1
+
+    Let in var out ->
+      'let ' + show var + ' = ' + showPrec 1 in
+        + '\nin ' + showPrec 0 out
+        |> paren 0
+
+    Cons var args ->
+      args
+        |> map (showPrec 2)
+        |> (:) (show var)
+        |> join ' '
+        |> paren 1
+
+    Case in case default -> 'case'
+
+isMultiline s = len (split '\n' s) > 1
+
+indent = split '\n'
+  \> map ((+) '  ')
+  \> join '\n'

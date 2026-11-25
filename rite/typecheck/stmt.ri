@@ -8,7 +8,9 @@ import 'rite:parse/ty'
 import 'rite:parse/pat'
 import 'rite:typecheck/trait'
 import 'rite:typecheck/expr'
+import 'rite:typecheck/kind'
 import 'rite:typecheck/type'
+import 'rite:typecheck/adt'
 import 'rite:typecheck/env'
 import 'rite:typecheck'
 import 'rite:universe'
@@ -19,6 +21,7 @@ type TcMod = TcMod {
 }
 
 type TcDef = TcDef {
+  asc  :: bool
   ty   :: Type
   expr :: TcExpr
   span :: Span
@@ -28,6 +31,7 @@ type RegStmts = RegStmts {
   defs   :: [RegDef]
   ascs   :: [RegAsc]
   unions :: [RegUnion]
+  impls  :: [RegImpl]
   traits :: [RegTrait]
 }
 
@@ -54,6 +58,14 @@ type RegUnion = RegUnion {
   span     :: Span
 }
 
+type RegImpl = RegImpl {
+  mod     :: Unique
+  name    :: str
+  for     :: AstTy
+  methods :: [AstImplMethod]
+  span    :: Span
+}
+
 type RegTrait = RegTrait {
   mod     :: Unique
   name    :: Name
@@ -78,6 +90,7 @@ tcModules modules =
     defs   = []
     ascs   = []
     unions = []
+    impls  = []
     traits = []
   }
 
@@ -111,6 +124,7 @@ tcModules modules =
           |> mfold regStmts (regStmt unique)
 
         let env <- getEnv
+
         setMod <| unique <| TcMod {
           path = path module
           env  = env
@@ -127,6 +141,10 @@ tcModules modules =
     |> traits
     |> map tcTrait
     |> sequence
+
+  regStmts
+    |> impls
+    |> tcImpls
 
   regStmts
     |> ascs
@@ -174,6 +192,19 @@ regStmt mod stmt regStmts =
           unions = union : unions regStmts
         }
 
+    AstStmtImpl stmt span ->
+      let impl' = RegImpl {
+        mod     = mod
+        name    = name stmt
+        for     = for stmt
+        methods = members stmt
+        span    = span
+      }
+
+      pure <| regStmts {
+        impls = impl' : impls regStmts
+      }
+
     AstStmtTrait stmt span ->
       let trait_ <- regTrait mod stmt span
 
@@ -194,6 +225,7 @@ regDef mod def span =
     <| Some span
 
   setDef name <| TcDef {
+    asc  = false
     ty   = Var name
     expr = TcExprError
     span = span
@@ -292,11 +324,17 @@ tcUnion reg = scopeMod (mod reg) <|
 
   variants reg
     |> map \variant.
-      let ty <- args variant
+      let args <- args variant
         |> map tcType
         |> sequence
-        |> map reverse
-        |> map <| fold ty lamType
+
+      setCons (name variant) <| Cons {
+        args = args
+      }
+
+      let ty = args
+        |> reverse
+        |> fold ty lamType
 
       setSubst (name variant) ty
 
@@ -317,10 +355,10 @@ tcTrait reg = scopeMod (mod reg) <|
       |> map name
   }
 
-  require
-    <| Var input
-    <| default { traits = [name reg] }
-    <| span reg
+  setKind input <| default {
+    infer  = false
+    traits = [name reg]
+  }
 
   bindName input
 
@@ -331,8 +369,76 @@ tcTrait reg = scopeMod (mod reg) <|
       setMethod <| name method <| Method {
         trait' = name reg
         ty     = ty
+        impls  = []
       }
     |> sequence
+
+tcImpls regs =
+  let names <- regs
+    |> map \reg. scopeMod (mod reg) <|
+      let name <- findKind (name reg) (span reg)
+
+      match name
+        Some name ->
+          let for <- tcType (for reg)
+          checkDuplicateImplementation name for (span reg)
+
+          addTraitImpl name for
+          pure <| Some (name, for)
+
+        None -> pure None
+    |> sequence
+    |> map flatten
+
+  zip regs names
+    |> map \trait', for, reg. scopeMod (mod reg) <|
+      let traitMethods <- getTrait trait' |> map methods
+
+      let missing = traitMethods
+        |> map ident
+        |> filter \a.
+          methods reg
+            |> map name
+            |> contains a
+            |> not
+
+      match missing
+        [] -> pure ()
+        _  ->
+          let missing = missing
+            |> map \s. '`' + s + '`'
+            |> join ', '
+
+          'missing method implementation'
+            |> error
+            |> label (span reg) ('missing implementations of ' + missing)
+            |> fail
+
+      methods reg
+        |> map (tcImplMethod trait' for)
+        |> sequence
+    |> sequence
+
+tcImplMethod trait' for method =
+  let traitMethods <- getTrait trait' |> map methods
+  let traitInput   <- getTrait trait' |> map input
+
+  let expr, exprTy <- tcExprArgsDown (expr method) (args method)
+
+  match traitMethods |> firstWhere \m. ident m == name method
+    Some name ->
+      let ty <- getMethod name |> map ty
+      let ty = substType (Var traitInput) for ty
+      unify ty exprTy (span method)
+
+    None -> 'method `'
+      + name method
+      + '` is not a member of trait `'
+      + ident trait'
+      + '`'
+      |> error
+      |> label (span method) ''
+      |> fail
 
 tcAsc reg = scopeMod (mod reg) <|
   let found <- findLocalValue (name reg)
@@ -340,7 +446,11 @@ tcAsc reg = scopeMod (mod reg) <|
 
   match found
     Some name -> match kind name
-      NameDef -> unify (Var name) ty (span reg)
+      NameDef ->
+        unify (Var name) ty (span reg)
+        updateDef name \def.
+          def { asc = true }
+
       _ -> panic 'invalid name kind'
 
     None -> 'undefined variable `' + name reg + '`'
@@ -352,7 +462,8 @@ tcDef reg = scopeMod (mod reg) <|
   let expr, ty <- tcExprArgsDown (expr reg) (args reg)
   unify <| Var (name reg) <| ty <| span reg
 
-  pure ()
+  updateDef (name reg) \def.
+    def { expr = expr }
 
 checkDuplicateType name nameSpan =
   let found <- findLocalType name
@@ -384,6 +495,15 @@ checkDuplicateValue name nameSpan =
           |> label span 'previously defined here'
           |> fail
 
+checkDuplicateImplementation name for span =
+  let implements <- doesImplement name for
+  match implements
+    false -> pure ()
+    true -> 'conflicting implementations of trait `' + ident name + '`'
+      |> error
+      |> label span 'first implementation found here'
+      |> fail
+
 setImp :: str -> Unique -> Tc ()
 setImp path unique =
   updateState \state.
@@ -405,6 +525,11 @@ getDef name = getState
   |> map defs
   |> map <| get (unique name)
   >>= assertSome
+
+updateDef :: Name -> (TcDef -> TcDef) -> Tc ()
+updateDef name f =
+  let def <- getDef name
+  setDef name (f def)
 
 setMod :: Unique -> TcMod -> Tc ()
 setMod unique mod =

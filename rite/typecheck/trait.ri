@@ -2,6 +2,7 @@ import 'std:map'
 
 import 'rite:diagnostic'
 import 'rite:typecheck/type'
+import 'rite:typecheck/expr'
 import 'rite:typecheck/env'
 import 'rite:typecheck'
 
@@ -14,7 +15,14 @@ type Trait = Trait {
 type Method = Method {
   trait' :: Name
   ty     :: Type
+  impls  :: [Type, TcExpr]
 }
+
+getTrait :: Name -> Tc Trait
+getTrait name = getState >>=
+  traits
+    \> get (unique name)
+    \> assertSome
 
 setTrait :: Name -> Trait -> Tc ()
 setTrait name trait' =
@@ -24,9 +32,19 @@ setTrait name trait' =
         |> set (unique name) trait'
     }
 
-getTrait :: Name -> Tc Trait
-getTrait name = getState >>=
-  traits
+updateTrait :: Name -> (Trait -> Trait) -> Tc ()
+updateTrait name f =
+  let trait' <- getTrait name
+  setTrait name (f trait')
+
+addTraitImpl :: Name -> Type -> Tc ()
+addTraitImpl name ty =
+  updateTrait name \t.
+    t { impls = ty : impls t }
+
+getMethod :: Name -> Tc Method
+getMethod name = getState >>=
+  methods
     \> get (unique name)
     \> assertSome
 
@@ -38,8 +56,12 @@ setMethod name method =
         |> set (unique name) method
     }
 
-getMethod :: Name -> Tc Method
-getMethod name = getState >>=
-  methods
-    \> get (unique name)
-    \> assertSome
+updateMethod :: Name -> (Method -> Method) -> Tc ()
+updateMethod name f =
+  let method <- getMethod name
+  setMethod name (f method)
+
+addMethodImpl :: Name -> Type -> TcExpr -> Tc ()
+addMethodImpl name ty expr =
+  updateMethod name \m.
+    m { impls = (ty, expr) : impls m }

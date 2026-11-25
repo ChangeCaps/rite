@@ -65,6 +65,11 @@ head xs = match xs
   x : _ -> Some x
   []    -> None
 
+tail :: [a] -> [a]
+tail xs = match xs
+  _ : xs -> xs
+  []     -> xs
+
 last :: [a] -> Maybe a
 last xs = match xs
   []     -> None
@@ -90,6 +95,18 @@ any f xs = match xs
     true -> true
     false -> any f xs
   [] -> false
+
+filter :: (a -> bool) -> [a] -> [a]
+filter f xs = match xs
+  x : xs -> match f x
+    true  -> x : filter f xs
+    false -> filter f xs
+  [] -> []
+
+zip :: [b] -> [a] -> [a, b]
+zip ys xs = match xs, ys
+  (x : xs), (y : ys) -> (x, y) : zip ys xs
+  _       , _        -> []
 
 all :: (a -> bool) -> [a] -> bool
 all f xs = match xs

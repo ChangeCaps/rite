@@ -92,27 +92,23 @@ unify lhs rhs span =
   let lhs <- substShallow lhs
   let rhs <- substShallow rhs
 
-  let fmtLhs <- fmtType lhs
-  let fmtRhs <- fmtType rhs
+  let lhsInfer <- match lhs
+    Var var -> isInfer var
+    _ -> pure false
 
-  match lhs, rhs |> trace (show fmtLhs + ' == ' + show fmtRhs)
-    Var var, ty ->
-      let infer <- isInfer var
-      match infer
-        true  -> unifyVarType var ty span
-        false -> typeMismatch lhs rhs span
+  let rhsInfer <- match rhs
+    Var var -> isInfer var
+    _ -> pure false
 
-    ty, Var var ->
-      let infer <- isInfer var
-      match infer
-        true  -> unifyVarType var ty span
-        false -> typeMismatch lhs rhs span
+  match lhs, lhsInfer, rhs, rhsInfer
+    Var var, true, ty     , _    -> unifyVarType var ty span
+    ty     , _   , Var var, true -> unifyVarType var ty span
 
-    App lhsLam lhsIn, App rhsLam rhsIn ->
+    App lhsLam lhsIn, _, App rhsLam rhsIn, _ ->
       unify lhsLam rhsLam span
       unify lhsIn  rhsIn  span
 
-    _, _ -> match lhs == rhs
+    _, _, _, _ -> match lhs == rhs
       true  -> pure ()
       false -> typeMismatch lhs rhs span
 
@@ -170,7 +166,13 @@ requireTypeTrait ty trait' span =
   let implements <- doesImplement trait' ty
   match implements
     true -> pure ()
-    false -> panic ''
+    false ->
+      let f <- fmtType ty
+
+      'type mismatch'
+        |> error
+        |> label span ('`' + f + '` does not implement trait `' + ident trait' + '`')
+        |> fail
 
 doesImplement :: Name -> Type -> Tc bool
 doesImplement trait' ty =
@@ -187,6 +189,14 @@ matches lhs rhs =
   let rhs <- substShallow rhs
 
   match lhs, rhs
+    Var var, ty -> pure true
+    ty, Var var -> pure true
+
+    App lhsLam lhsIn, App rhsLam rhsIn ->
+      let lhs <- matches lhsLam rhsLam
+      let rhs <- matches lhsIn rhsIn
+      pure (lhs && rhs)
+
     lhs, rhs -> pure (lhs == rhs)
 
 instantiate :: Type -> Tc Type
@@ -340,3 +350,11 @@ substShallow ty =
         Some ty -> substShallow ty
         None    -> pure ty
     other -> pure other
+
+substType :: Type -> Type -> Type -> Type
+substType x x' ty =
+  match ty == x
+    true -> x'
+    false -> match ty
+      App lam in -> App (substType x x' lam) (substType x x' in)
+      _ -> ty

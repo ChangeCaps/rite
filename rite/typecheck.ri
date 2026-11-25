@@ -6,6 +6,7 @@ import 'rite:parse/module'
 import 'rite:typecheck/trait'
 import 'rite:typecheck/stmt'
 import 'rite:typecheck/kind'
+import 'rite:typecheck/adt'
 import 'rite:typecheck/env'
 import 'rite:universe'
 
@@ -15,6 +16,7 @@ type TcState = TcState {
   imps     :: Map str Unique
   mods     :: Map Unique TcMod
   defs     :: Map Unique TcDef
+  cons     :: Map Unique Cons
   kinds    :: Map Unique Kind
   traits   :: Map Unique Trait
   methods  :: Map Unique Method
@@ -23,30 +25,32 @@ type TcState = TcState {
 
 type Tc a = Tc (TcState -> TcState, Result str a)
 
-type TcUnit = TcUnit {}
-
-typecheck :: [AstModule] -> Result str TcUnit, Report
-typecheck modules =
+typecheck :: Tc a -> Result str a, Report
+typecheck m =
   let state = TcState {
     universe = default
     report   = default
     imps     = default
     mods     = default
     defs     = default
+    cons     = default
     kinds    = default
     traits   = default
     methods  = default
     env      = default
   }
 
-  let state, result = runTc
-    <| tcModules modules
-    <| state
-
-  let result = result |> map \_.
-    TcUnit {}
-
+  let state, result = runTc m state
   result, report state
+
+findMain :: str -> Tc (Maybe Name)
+findMain name =
+  let state <- getState
+
+  pure <|
+    let mod <- get name (imps state)
+    let mod <- get mod (mods state)
+    env mod |> findName \n. ident n == 'main'
 
 impl Functor Tc
   map f m = m >>= (f \> pure)
@@ -59,7 +63,7 @@ impl Monad Tc
       Ok x  -> runTc (f x) state
       Err e -> state, Err e
 
-  pure x = Tc \state. state, Ok x
+  pure x = Tc \s. s, Ok x
 
 runTc :: Tc a -> (TcState -> TcState, Result str a)
 runTc (Tc f) = f

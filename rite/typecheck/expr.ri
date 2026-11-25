@@ -15,6 +15,7 @@ type TcExpr =
   | TcExprLit  TcLitExpr
   | TcExprVar  TcVarExpr
   | TcExprDef  TcDefExpr
+  | TcExprLet  TcLetExpr
   | TcExprLam  TcLamExpr
   | TcExprApp  TcAppExpr
   | TcExprMeth TcMethExpr
@@ -34,6 +35,13 @@ type TcVarExpr = TcVarExpr {
 
 type TcDefExpr = TcDefExpr {
   name :: Name
+  ty   :: Type
+}
+
+type TcLetExpr = TcLetExpr {
+  in  :: TcExpr
+  pat :: TcPat
+  out :: TcExpr
 }
 
 type TcLamExpr = TcLamExpr {
@@ -55,6 +63,18 @@ type TcMethExpr = TcMethExpr {
 type TcConsExpr = TcConsExpr {
   name :: Name
 }
+
+impl Show TcExpr
+  show x = match x
+    TcExprLit  _ -> 'Lit'
+    TcExprVar  _ -> 'Var'
+    TcExprDef  _ -> 'Def'
+    TcExprLet  _ -> 'Let'
+    TcExprLam  _ -> 'Lam'
+    TcExprApp  _ -> 'App'
+    TcExprMeth _ -> 'Meth'
+    TcExprCons _ -> 'Cons'
+    TcExprError  -> 'Error'
 
 tcExprUp :: AstExpr -> Type -> Tc TcExpr
 tcExprUp ast ty =
@@ -88,6 +108,7 @@ tcExprDown ast =
   match ast
     AstExprLit ast span -> tcLitExprDown ast span
     AstExprVar ast span -> tcVarExprDown ast span
+    AstExprLet ast span -> tcLetExprDown ast span
     AstExprLam ast span -> tcLamExprDown ast span
     AstExprApp ast span -> tcAppExprDown ast span
     _ -> panic ('unimplemented expr ' + show ast)
@@ -105,6 +126,21 @@ tcLitExprDown ast span =
 tcVarExprDown ast span =
   findValue (name ast) span >>=
     map tcNameExpr \> or (tcErrorExpr (name ast) span)
+
+tcLetExprDown ast span =
+  let in, inTy <- tcExprDown (in ast)
+
+  scope <|
+    let pat <- tcPatUp (var ast) inTy
+    let out, outTy <- tcExprDown (out ast)
+
+    let expr = TcLetExpr {
+      in  = in
+      pat = pat
+      out = out
+    }
+
+    pure <| TcExprLet expr, outTy
 
 tcLamExprDown ast span =
   tcExprArgsDown (out ast) (args ast)
@@ -146,11 +182,16 @@ tcVarNameExpr name =
 tcDefNameExpr name =
   let def <- getDef name
 
+  let ty <- match asc def
+    false -> pure (ty def)
+    true -> instantiate (ty def)
+
   let expr = TcDefExpr {
+    ty   = ty
     name = name
   }
 
-  pure <| TcExprDef expr, ty def
+  pure <| TcExprDef expr, ty
 
 tcMethodNameExpr name =
   let method <- getMethod name

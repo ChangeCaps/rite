@@ -1,7 +1,6 @@
 use crate::{
     ast::{BinPat, ConsPat, ErrorPat, IntPat, ListPat, ParenPat, Pat, StrPat, WildPat},
-    parse::{Parser, Token, operator},
-    var::{Assoc, Operator},
+    parse::{Parser, Token, binary},
 };
 
 pub fn is_pat(token: Token) -> bool {
@@ -21,44 +20,18 @@ pub fn pat(parser: &mut Parser<'_>, allow_cons: bool) -> Pat {
 }
 
 pub fn bin_pat(parser: &mut Parser<'_>, allow_cons: bool) -> Pat {
-    let lhs = term_pat(parser, allow_cons);
-
-    let Some((op, _)) = operator(parser) else {
-        return lhs;
-    };
-
-    let rhs = bin_pat(parser, allow_cons);
-
-    bin(op, lhs, rhs)
-}
-
-fn bin(op: Operator, lhs: Pat, rhs: Pat) -> Pat {
-    let span = lhs.span().join(rhs.span());
-
-    if let Pat::Bin(ref right) = rhs
-        && op.precedence() >= right.op.precedence()
-        && op.assoc() == Assoc::Left
-        && let Pat::Bin(rhs) = rhs
-    {
-        return Pat::Bin(BinPat {
-            op:   rhs.op,
-            lhs:  Box::new(Pat::Bin(BinPat {
+    binary(
+        parser,
+        |parser| term_pat(parser, allow_cons),
+        |op, lhs, rhs| {
+            Pat::Bin(BinPat {
+                span: lhs.span().join(rhs.span()),
                 op,
                 lhs: Box::new(lhs),
-                rhs: rhs.lhs,
-                span,
-            })),
-            rhs:  rhs.rhs,
-            span: rhs.span,
-        });
-    }
-
-    Pat::Bin(BinPat {
-        op,
-        lhs: Box::new(lhs),
-        rhs: Box::new(rhs),
-        span,
-    })
+                rhs: Box::new(rhs),
+            })
+        },
+    )
 }
 
 pub fn term_pat(parser: &mut Parser<'_>, allow_cons: bool) -> Pat {

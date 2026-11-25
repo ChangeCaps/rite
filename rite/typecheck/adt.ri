@@ -1,0 +1,23 @@
+import 'std:map'
+
+import 'rite:typecheck/type'
+import 'rite:typecheck/env'
+import 'rite:typecheck'
+
+type Cons = Cons {
+  args :: [Type]
+}
+
+getCons :: Name -> Tc Cons
+getCons name = getState >>=
+  cons
+    \> get (unique name)
+    \> assertSome
+
+setCons :: Name -> Cons -> Tc ()
+setCons name cons' =
+  updateState \state.
+    state {
+      cons = cons state
+        |> set (unique name) cons'
+    }

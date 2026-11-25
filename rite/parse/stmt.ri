@@ -45,14 +45,15 @@ type AstVariant = AstVariant {
 
 type AstImplStmt = AstImplStmt {
   name    :: str
-  in      :: AstTy
-  members :: [AstImplMember]
+  for     :: AstTy
+  members :: [AstImplMethod]
 }
 
-type AstImplMember = AstImplMember {
+type AstImplMethod = AstImplMethod {
   name :: str
   args :: [AstPat]
-  out  :: AstExpr
+  expr :: AstExpr
+  span :: Span
 }
 
 type AstTraitStmt = AstTraitStmt {
@@ -96,6 +97,7 @@ astStmts =
 astStmt :: Parser AstStmt
 astStmt = astDefStmt
   <|> astTypeStmt
+  <|> astImplStmt
   <|> astTraitStmt
   |> named '{statement}'
 
@@ -155,6 +157,50 @@ astAdtVariant =
   pure <| AstVariant {
     name = name
     args = args
+  }
+
+astImplStmt = spanned AstStmtImpl <|
+  word 'impl'
+
+  let name    <- ident
+  let for     <- astTyRecover
+  let members <- astImplMembers
+
+  pure <| AstImplStmt {
+    name    = name
+    for     = for
+    members = members
+  }
+
+astImplMembers =
+  lines1Recover
+  named '{impl members}' indent
+
+  let members <- many0 <|
+    let method <- astImplMethod
+      |> map Some
+      |> recover \_. None
+
+    lines1Recover
+    pure method
+
+  dedent
+
+  members |> flatten |> pure
+
+astImplMethod =
+  let name, args, expr, span <- spanned (,) <|
+    let name <- ident
+    let args <- many0 astPat
+    symbol '='
+    let expr <- astExprRecover
+    pure <| name, args, expr
+
+  pure <| AstImplMethod {
+    name = name
+    args = args
+    expr = expr
+    span = span
   }
 
 astTraitStmt = spanned AstStmtTrait <|

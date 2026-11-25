@@ -101,7 +101,7 @@ resolveLabel label =
               true  ->
                 let highlightStart = max lineStart (start span)
                 let highlightEnd = min lineEnd (end span)
-                (s, highlightStart, highlightEnd) : lines label
+                lines label <> [(s, highlightStart, highlightEnd)]
           }
 
         false ->

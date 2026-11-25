@@ -54,7 +54,7 @@ split x s = match find x s
     let head = take idx s
     let tail = skip (idx + len x) s
     head : split x tail
-  None -> []
+  None -> [s]
 
 replicate :: int -> str -> str
 replicate n s = match n

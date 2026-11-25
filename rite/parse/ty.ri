@@ -78,6 +78,9 @@ tySpan ty  = match ty
   AstTyWhere _ span -> span
   AstTyError   span -> span
 
+astTyRecover :: Parser AstTy
+astTyRecover = recover AstTyError astTy
+
 astTy :: Parser AstTy
 astTy = astWhereTy
   |> named '{type}'

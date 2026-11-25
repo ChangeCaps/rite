@@ -17,8 +17,8 @@ impl Show AstPat
 
     AstPatError _ -> 'Error'
 
-patSpan :: AstPat -> Span
-patSpan pat = match pat
+astPatSpan :: AstPat -> Span
+astPatSpan pat = match pat
   AstPatVar _ span -> span
   AstPatError span -> span
 

@@ -4,7 +4,9 @@ import 'rite:diagnostic'
 import 'rite:diagnostic/format'
 import 'rite:parse/lex'
 import 'rite:parse/module'
+import 'rite:typecheck/stmt'
 import 'rite:typecheck'
+import 'rite:lower'
 
 main :: io ()
 main =
@@ -21,13 +23,24 @@ read =
   }
 
   let ts, lexReport = lex source
-  let module, parseReport = parseModule 'test.ri' ts
-  let unit, typecheckReport = typecheck [module]
+  let module, parseReport = parseModule 'test:test' ts
+  let unit, typecheckReport = typecheck <|
+    tcModules [module]
+    let main <- findMain 'test:test'
+    map lower main
+      |> map (map Some)
+      |> or (pure None)
 
   match unit
     Err err -> lift <| println ('internal error: ' + err)
-    Ok unit ->
+    Ok expr ->
       lexReport <> parseReport <> typecheckReport
         |> formatReport
         |> println
         |> lift
+
+      match expr
+        None -> pure ()
+        Some expr -> show expr
+          |> println
+          |> lift

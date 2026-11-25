@@ -1,8 +1,7 @@
 type Unit = Unit
 
-type Foo a = Foo a
+fib x = Unit
 
-trait Bar a
-  bar :: a -> int
-
-fib = bar Unit
+main =
+  let x = fib 0
+  x

@@ -5,12 +5,20 @@ import 'rite:typecheck/env'
 import 'rite:typecheck'
 
 type TcPat =
-  | TcPatVar TcVarPat
+  | TcPatBind TcBindPat
   | TcPatError
 
-type TcVarPat = TcVarPat {
-  name :: Name
+type TcBindPat = TcBindPat {
+  name :: Maybe Name
 }
+
+tcPatUp :: AstPat -> Type -> Tc TcPat
+tcPatUp ast ty =
+  match ast
+    _ ->
+      let pat, actual <- tcPatDown ast
+      unify ty actual (astPatSpan ast)
+      pure pat
 
 tcPatDown :: AstPat -> Tc (TcPat, Type)
 tcPatDown ast =
@@ -26,8 +34,8 @@ tcVarPatDown ast span =
 
   bindName name
 
-  let pat = TcVarPat {
-    name = name
+  let pat = TcBindPat {
+    name = Some name
   }
 
-  pure <| TcPatVar pat, Var name
+  pure <| TcPatBind pat, Var name

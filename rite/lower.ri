@@ -1,0 +1,206 @@
+import 'std:map'
+
+import 'rite:typecheck/expr'
+import 'rite:typecheck/stmt'
+import 'rite:typecheck/type'
+import 'rite:typecheck/adt'
+import 'rite:typecheck/env'
+import 'rite:typecheck/pat'
+import 'rite:typecheck' as Tc
+import 'rite:universe'
+import 'rite:core'
+
+type LwState = LwState {
+  tcState :: TcState
+  globals :: [Id, Expr]
+  decls   :: Map Name [Type, Id]
+}
+
+type Lw a = Lw (LwState -> LwState, Result str a)
+
+lower :: Name -> Tc Program
+lower entry = Tc \state.
+  let lwState = LwState {
+    tcState = state
+    globals = default
+    decls   = default
+  }
+
+  let lw =
+    let main <- liftTc (getDef entry)
+    lwExpr (expr main)
+
+  let state, result = runLw lw lwState
+
+  match result
+    Ok core ->
+      let program = Program (globals state) core
+      tcState state, Ok program
+    Err msg -> tcState state, Err msg
+
+lwExpr :: TcExpr -> Lw Expr
+lwExpr tc =
+  match tc
+    TcExprLit  tc -> lwLitExpr tc
+    TcExprVar  tc -> lwVarExpr tc
+    TcExprDef  tc -> lwDefExpr tc
+    TcExprLet  tc -> lwLetExpr tc
+    TcExprLam  tc -> lwLamExpr tc
+    TcExprApp  tc -> lwAppExpr tc
+    TcExprCons tc -> lwConsExpr tc
+    _ -> panic ('unimplemented expr ' + show tc)
+
+lwLitExpr tc =
+  let lit = match lit tc
+    TcLitInt x -> Int x
+
+  pure <| Lit lit
+
+lwVarExpr tc =
+  let id = lwName (name tc)
+
+  pure <| Var id
+
+lwDefExpr tc =
+  let def <- getDef (name tc) |> liftTc
+
+  let id = lwName (name tc)
+  let expr <- lwExpr (expr def)
+
+  addDecl (name tc) (ty tc) id expr
+
+  pure <| Var id
+
+lwLetExpr tc =
+  let in  <- lwExpr (in tc)
+  let out <- lwExpr (out tc)
+  lwBind [in] [[pat tc], out]
+
+lwLamExpr tc =
+  let in <- liftTc newUnique |> map (Id '')
+
+  let out <- lwExpr (out tc)
+  let out <- lwBind [Var in] [[arg tc], out]
+
+  pure <| Lam in out
+
+lwAppExpr tc =
+  let lam <- lwExpr (lam tc)
+  let arg <- lwExpr (arg tc)
+
+  pure <| App lam arg
+
+lwConsExpr tc =
+  let cons <- getCons (name tc) |> liftTc
+
+  let args <- args cons
+    |> map \_. newUnique |> map (Id '')
+    |> sequence
+    |> liftTc
+
+  let expr = Cons (lwName (name tc)) (map Var args)
+
+  args
+    |> fold expr \arg expr. Lam arg expr
+    |> pure
+
+lwBind :: [Expr] -> [[TcPat], Expr] -> Lw Expr
+lwBind ins rows =
+  match ins
+    [] -> head rows
+      |> map right
+      |> assertSome
+
+    in : ins ->
+      let pats <- rows
+        |> map left
+        |> map head
+        |> map assertSome
+        |> sequence
+
+      let pat <- pats
+        |> firstWhere \pat.
+          match pat
+            TcPatBind _ -> false
+            _           -> true
+        |> map pure
+        |> or (assertSome (head pats))
+
+      let expr <- match pat
+        TcPatBind _ -> lwBindDefault in ins rows
+        TcPatError -> panic ''
+
+      rows
+        |> map left
+        |> map head
+        |> flatten
+        |> map \pat.
+          match pat
+            TcPatBind pat -> name pat
+            _             -> None
+        |> flatten
+        |> map lwName
+        |> fold expr (Let in)
+        |> pure
+
+lwBindDefault in ins rows = rows
+  |> map \pats, expr. tail pats, expr
+  |> lwBind ins
+
+lwName name = Id (ident name) (unique name) 
+
+impl Functor Lw
+  map f m = m >>= (f \> pure)
+
+impl Monad Lw
+  (>>=) m f = Lw \state.
+    let state, result = runLw m state
+
+    match result
+      Ok x  -> runLw (f x) state
+      Err e -> state, Err e
+
+  pure x = Lw \s. s, Ok x
+
+getDecl :: Name -> Type -> Lw (Maybe Id)
+getDecl name ty =
+  getState
+    |> map decls
+    |> map \decls.
+      get name decls
+        >>= firstWhere \ty', _. ty' == ty
+        |> map right
+
+addDecl :: Name -> Type -> Id -> Expr -> Lw ()
+addDecl name ty id expr =
+  updateState \state.
+    let ids = decls state
+      |> get name
+      |> or []
+      |> (:) (ty, id)
+
+    state {
+      globals = (id, expr) : globals state
+      decls = decls state
+        |> set name ids
+    }
+
+runLw :: Lw a -> (LwState -> LwState, Result str a)
+runLw (Lw f) = f
+
+getState :: Lw LwState
+getState = Lw \s. s, Ok s
+
+updateState :: (LwState -> LwState) -> Lw ()
+updateState f = Lw \s. f s, Ok ()
+
+liftTc :: Tc a -> Lw a
+liftTc m = Lw \s.
+  let state, result = runTc m (tcState s)
+  s { tcState = state }, result
+
+panic :: str -> Lw a
+panic msg = Lw \s. s, Err msg
+
+assertSome :: Maybe a -> Lw a
+assertSome = Tc.assertSome \> liftTc
