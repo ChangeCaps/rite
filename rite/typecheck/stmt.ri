@@ -355,9 +355,14 @@ tcTrait reg = scopeMod (mod reg) <|
       |> map name
   }
 
+  let kindTrait = KindTrait {
+    name  = name reg
+    types = []
+  }
+
   setKind input <| default {
     infer  = false
-    traits = [name reg]
+    traits = [kindTrait]
   }
 
   bindName input

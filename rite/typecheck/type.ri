@@ -144,35 +144,47 @@ requireVar var rhs span =
 
   pure ()
 
-requireVarTrait var trait' span =
+requireVarTrait var rhs span =
   let lhs <- getKind var
 
-  match contains trait' (traits lhs)
-    true -> pure ()
-    false -> match infer lhs
-      true -> updateKind var \kind.
-        kind { traits = trait' : traits kind }
+  match traits lhs |> firstWhere \lhs. name lhs == name rhs
+    Some lhs ->
+      zip (types rhs) (types lhs)
+        |> map \(_, lhs), (_, rhs).
+          unify lhs rhs span
+        |> sequence
+        >> pure ()
 
-      false -> panic ''
+    None -> match infer lhs
+      false -> missingImplementation (Var var) rhs span
+      true -> updateKind var \kind.
+        kind { traits = rhs : traits kind }
 
 requireType ty rhs span =
   traits rhs
-    |> map \t. requireTypeTrait ty t span
+    |> map \rhs. requireTypeTrait ty rhs span
     |> sequence
 
   pure ()
 
-requireTypeTrait ty trait' span =
-  let implements <- doesImplement trait' ty
+requireTypeTrait ty rhs span =
+  let implements <- doesImplement (name rhs) ty
+
   match implements
     true -> pure ()
-    false ->
-      let f <- fmtType ty
+    false -> missingImplementation ty rhs span
 
-      'type mismatch'
-        |> error
-        |> label span ('`' + f + '` does not implement trait `' + ident trait' + '`')
-        |> fail
+missingImplementation ty rhs span =
+  let f <- fmtType ty
+
+  let message = '`' + f
+    + '` does not implement trait `'
+    + ident (name rhs) + '`'
+
+  'type mismatch'
+    |> error
+    |> label span message
+    |> fail
 
 doesImplement :: Name -> Type -> Tc bool
 doesImplement trait' ty =
@@ -200,9 +212,7 @@ matches lhs rhs =
     lhs, rhs -> pure (lhs == rhs)
 
 instantiate :: Type -> Tc Type
-instantiate ty =
-  let ty, _ <- instantiateWith default ty
-  pure ty
+instantiate ty = instantiateWith default ty |> map left
 
 instantiateWith :: Map Name Type -> Type -> Tc (Type, Map Name Type)
 instantiateWith map ty =
@@ -238,9 +248,19 @@ instantiateVar map var =
       let ty, map <- instantiateWith map ty
       pure <| Some ty, map
 
+  let traits, map <- traits kind
+    |> mfold ([], map) \t ts, map.
+      let types, map <- types t
+        |> mfold ([], map) \n, t ts, map.
+          let t, map <- instantiateWith map t
+          pure <| (n, t) : ts, map
+
+      pure <| t { types = reverse types } : ts, map
+
   setKind newVar <| kind {
-    infer = true
-    subst = subst
+    infer  = true
+    subst  = subst
+    traits = reverse traits
   }
 
   pure <| newTy, map
@@ -299,11 +319,9 @@ enumerateInto ty vars =
 
   match ty
     Var var ->
-      let vars = match contains var vars
-        true  -> vars
-        false -> var : vars
-
-      pure vars
+      match contains var vars
+        true  -> pure vars
+        false -> pure (var : vars)
 
     App lam in -> enumerateInto in vars
       >>= enumerateInto lam

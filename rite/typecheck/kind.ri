@@ -7,7 +7,12 @@ import 'rite:typecheck'
 type Kind = Kind {
   infer  :: bool
   subst  :: Maybe Type
-  traits :: [Name]
+  traits :: [KindTrait]
+}
+
+type KindTrait = KindTrait {
+  name  :: Name
+  types :: [Name, Type]
 }
 
 impl Default Kind
