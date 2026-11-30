@@ -13,7 +13,7 @@ type Type =
   | Int
   | Real
   | Lam
-  | Adt Name
+  | New Name
   | Var Name
   | App Type Type
 
@@ -24,7 +24,7 @@ impl Eq Type
     Int  , Int   -> true
     Real , Real  -> true
     Lam  , Lam   -> true
-    Adt x, Adt y -> x == y
+    New x, New y -> x == y
     Var x, Var y -> x == y
     _    , _     -> false
 
@@ -283,7 +283,7 @@ fmtTypeNamed ty names p =
     Int       -> pure 'int'
     Real      -> pure 'real'
     Lam       -> pure '(->)'
-    Adt name  -> pure <| ident name
+    New name  -> pure <| ident name
     Var name  ->
       let infer <- isInfer name
       match infer

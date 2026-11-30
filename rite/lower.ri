@@ -41,13 +41,14 @@ lower entry = Tc \state.
 lwExpr :: TcExpr -> Lw Expr
 lwExpr tc =
   match tc
-    TcExprLit  tc -> lwLitExpr tc
-    TcExprVar  tc -> lwVarExpr tc
-    TcExprDef  tc -> lwDefExpr tc
-    TcExprLet  tc -> lwLetExpr tc
-    TcExprLam  tc -> lwLamExpr tc
-    TcExprApp  tc -> lwAppExpr tc
-    TcExprCons tc -> lwConsExpr tc
+    TcExprLit   tc -> lwLitExpr tc
+    TcExprVar   tc -> lwVarExpr tc
+    TcExprDef   tc -> lwDefExpr tc
+    TcExprLet   tc -> lwLetExpr tc
+    TcExprLam   tc -> lwLamExpr tc
+    TcExprApp   tc -> lwAppExpr tc
+    TcExprCons  tc -> lwConsExpr tc
+    TcExprMatch tc -> lwMatchExpr tc
     _ -> panic ('unimplemented expr ' + show tc)
 
 lwLitExpr tc =
@@ -74,13 +75,13 @@ lwDefExpr tc =
 lwLetExpr tc =
   let in  <- lwExpr (in tc)
   let out <- lwExpr (out tc)
-  lwBind [in] [[pat tc], out]
+  lwBind [in] [[lwPat (pat tc)], out]
 
 lwLamExpr tc =
   let in <- liftTc newUnique |> map (Id '')
 
   let out <- lwExpr (out tc)
-  let out <- lwBind [Var in] [[arg tc], out]
+  let out <- lwBind [Var in] [[lwPat (arg tc)], out]
 
   pure <| Lam in out
 
@@ -104,7 +105,24 @@ lwConsExpr tc =
     |> fold expr \arg expr. Lam arg expr
     |> pure
 
-lwBind :: [Expr] -> [[TcPat], Expr] -> Lw Expr
+lwMatchExpr tc =
+  let in <- lwExpr (in tc)
+
+  let arms <- arms tc
+    |> map \arm.
+      let expr <- lwExpr (expr arm)
+      pure <| [lwPat (pat arm)], expr
+    |> sequence
+
+  lwBind [in] arms
+
+lwPat :: TcPat -> Pat
+lwPat tc = match tc
+  TcPatBind pat -> PatVar (name pat |> map lwName)
+  TcPatCons pat -> PatCons (name pat |> lwName) (args pat |> map lwPat)
+  TcPatError -> PatVar None
+
+lwBind :: [Expr] -> [[Pat], Expr] -> Lw Expr
 lwBind ins rows =
   match ins
     [] -> head rows
@@ -121,14 +139,15 @@ lwBind ins rows =
       let pat <- pats
         |> firstWhere \pat.
           match pat
-            TcPatBind _ -> false
-            _           -> true
+            PatVar _ -> false
+            _        -> true
         |> map pure
         |> or (assertSome (head pats))
 
       let expr <- match pat
-        TcPatBind _ -> lwBindDefault in ins rows
-        TcPatError -> panic ''
+        PatLit  -> panic ''
+        PatVar _ -> lwBindDefault in ins rows
+        PatCons _ -> lwBindCons in ins rows
 
       rows
         |> map left
@@ -136,10 +155,9 @@ lwBind ins rows =
         |> flatten
         |> map \pat.
           match pat
-            TcPatBind pat -> name pat
-            _             -> None
+            PatVar var -> var
+            _          -> None
         |> flatten
-        |> map lwName
         |> fold expr (Let in)
         |> pure
 
@@ -147,7 +165,61 @@ lwBindDefault in ins rows = rows
   |> map \pats, expr. tail pats, expr
   |> lwBind ins
 
-lwName name = Id (ident name) (unique name) 
+lwBindCons in ins rows =
+  let cons, defaults = rows
+    |> map \pats, expr.
+      match pats
+        x : xs -> Some (x, xs, expr)
+        []     -> None
+    |> flatten
+    |> fold (default, []) \pat, pats, expr cons, defaults.
+      match pat
+        PatCons id args ->
+          let arity, arms = cons
+            |> get id
+            |> or (len args, [])
+
+          let pats = args <> pats
+
+          let cons = set
+            <| id
+            <| arity, (pats, expr) : arms
+            <| cons
+
+          cons, defaults
+
+        _ -> cons, (pats, expr) : defaults
+
+  let alts <- cons
+    |> pairs
+    |> map \id, (arity, rows).
+      let args <- range 0 arity
+        |> map \_. newId ''
+        |> sequence
+
+      let ins = map Var args <> ins
+
+      let defaults = defaults
+        |> map \pats, expr.
+          (args |> map Some |> map PatVar) <> pats, expr
+
+      let expr <- lwBind ins (rows <> defaults)
+
+      pure <| id, args, expr
+    |> sequence
+
+  let default <- match defaults
+    [] -> pure None
+    _ -> lwBind ins defaults |> map Some
+
+  pure <| Case in (CaseCons alts) default
+
+lwName name = Id (ident name) (unique name)
+
+type Pat =
+  | PatLit Lit
+  | PatVar (Maybe Id)
+  | PatCons Id [Pat]
 
 impl Functor Lw
   map f m = m >>= (f \> pure)
@@ -198,6 +270,11 @@ liftTc :: Tc a -> Lw a
 liftTc m = Lw \s.
   let state, result = runTc m (tcState s)
   s { tcState = state }, result
+
+newId :: str -> Lw Id
+newId name =
+  let unique <- liftTc newUnique
+  pure <| Id name unique
 
 panic :: str -> Lw a
 panic msg = Lw \s. s, Err msg

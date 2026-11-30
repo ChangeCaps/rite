@@ -3,13 +3,14 @@ import 'rite:parse/parser'
 import 'rite:parse/pat'
 
 type AstExpr =
-  | AstExprLit   AstLitExpr Span
-  | AstExprVar   AstVarExpr Span
-  | AstExprLet   AstLetExpr Span
-  | AstExprLam   AstLamExpr Span
-  | AstExprApp   AstAppExpr Span
-  | AstExprBin   AstBinExpr Span
-  | AstExprSeq   AstSeqExpr Span
+  | AstExprLit   AstLitExpr   Span
+  | AstExprVar   AstVarExpr   Span
+  | AstExprLet   AstLetExpr   Span
+  | AstExprLam   AstLamExpr   Span
+  | AstExprApp   AstAppExpr   Span
+  | AstExprBin   AstBinExpr   Span
+  | AstExprSeq   AstSeqExpr   Span
+  | AstExprMatch AstMatchExpr Span
   | AstExprError Span
 
 type AstLitExpr = AstLitExpr {
@@ -49,6 +50,16 @@ type AstSeqExpr = AstSeqExpr {
   rhs :: AstExpr
 }
 
+type AstMatchExpr = AstMatchExpr {
+  in   :: AstExpr
+  arms :: [AstMatchArm]
+}
+
+type AstMatchArm = AstMatchArm {
+  pat  :: AstPat
+  expr :: AstExpr
+}
+
 impl Show AstLit
   show Astlit = match Astlit
     AstLitInt x -> show x
@@ -83,26 +94,61 @@ impl Show AstExpr
       + show (lhs expr) + ' '
       + show (rhs expr) + ')'
 
+    AstExprMatch expr _ -> '(Match)'
     AstExprError _ -> 'Error'
 
 astExprSpan :: AstExpr -> Span
 astExprSpan expr = match expr
-  AstExprLit _ span -> span
-  AstExprVar _ span -> span
-  AstExprLet _ span -> span
-  AstExprLam _ span -> span
-  AstExprApp _ span -> span
-  AstExprBin _ span -> span
-  AstExprSeq _ span -> span
-  AstExprError span -> span
+  AstExprLit   _ span -> span
+  AstExprVar   _ span -> span
+  AstExprLet   _ span -> span
+  AstExprLam   _ span -> span
+  AstExprApp   _ span -> span
+  AstExprBin   _ span -> span
+  AstExprSeq   _ span -> span
+  AstExprMatch _ span -> span
+  AstExprError   span -> span
 
 astExprRecover :: Parser AstExpr
 astExprRecover = recover AstExprError astExpr
 
 astExpr :: Parser AstExpr
 astExpr = astBlockExpr
+  <|> astMatchExpr
   <|> astBinExpr
   |> named '{expression}'
+
+astMatchExpr :: Parser AstExpr
+astMatchExpr = spanned AstExprMatch <|
+  word 'match'
+  let in <- astExpr
+
+  lines1
+  indent
+
+  let arms <- many1 <|
+    let arm <- astMatchArm
+    lines1Recover
+    pure arm
+
+  lines0
+  dedent
+
+  pure <| AstMatchExpr {
+    in   = in
+    arms = arms
+  }
+
+astMatchArm :: Parser AstMatchArm
+astMatchArm =
+  let pat <- astPatRecover true
+  symbol '->'
+  let expr <- recover AstExprError astExpr
+
+  pure <| AstMatchArm {
+    pat  = pat
+    expr = expr
+  }
 
 astBlockExpr :: Parser AstExpr
 astBlockExpr =
@@ -123,7 +169,7 @@ astLetExpr :: Parser AstExpr
 astLetExpr = spanned AstExprLet <|
   word 'let'
 
-  let var <- astPat
+  let var <- astPat true
 
   let bind <- astLetBind
 
@@ -207,7 +253,7 @@ astVarExpr = spanned AstExprVar <|
 
 astLamExpr = spanned AstExprLam <|
   symbol '\\'
-  let args <- many1 astPat
+  let args <- many1 (astPat false)
   symbol '.'
   let out <- recover AstExprError astExpr
 

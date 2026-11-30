@@ -16,6 +16,7 @@ type TcState = TcState {
   imps     :: Map str Unique
   mods     :: Map Unique TcMod
   defs     :: Map Unique TcDef
+  adts     :: Map Unique Adt
   cons     :: Map Unique Cons
   kinds    :: Map Unique Kind
   traits   :: Map Unique Trait
@@ -33,6 +34,7 @@ typecheck m =
     imps     = default
     mods     = default
     defs     = default
+    adts     = default
     cons     = default
     kinds    = default
     traits   = default
@@ -50,7 +52,7 @@ findMain name =
   pure <|
     let mod <- get name (imps state)
     let mod <- get mod (mods state)
-    env mod |> findName \n. ident n == 'main'
+    env mod |> envFindName \n. ident n == 'main'
 
 impl Functor Tc
   map f m = m >>= (f \> pure)
@@ -82,6 +84,10 @@ updateState f =
 fail :: Diagnostic -> Tc ()
 fail diagnostic = updateState \state.
   state { report = failure diagnostic <> report state }
+
+notify :: Diagnostic -> Tc ()
+notify diagnostic = updateState \state.
+  state { report = emission diagnostic <> report state }
 
 panic :: str -> Tc a
 panic msg = Tc \state. state, Err msg

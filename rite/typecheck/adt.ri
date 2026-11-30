@@ -4,9 +4,29 @@ import 'rite:typecheck/type'
 import 'rite:typecheck/env'
 import 'rite:typecheck'
 
+type Adt = Adt {
+  cons :: [Name]
+  args :: [Name]
+}
+
 type Cons = Cons {
+  adt  :: Name
   args :: [Type]
 }
+
+getAdt :: Name -> Tc Adt
+getAdt name = getState >>=
+  adts
+    \> get (unique name)
+    \> assertSome
+
+setAdt :: Name -> Adt -> Tc ()
+setAdt name adt =
+  updateState \state.
+    state {
+      adts = adts state
+        |> set (unique name) adt
+    }
 
 getCons :: Name -> Tc Cons
 getCons name = getState >>=

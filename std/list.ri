@@ -60,6 +60,11 @@ flatten xs = match xs
     None   -> flatten xs
   [] -> []
 
+empty :: [a] -> bool
+empty xs = match xs
+  [] -> true
+  _  -> false
+
 head :: [a] -> Maybe a
 head xs = match xs
   x : _ -> Some x
@@ -69,6 +74,11 @@ tail :: [a] -> [a]
 tail xs = match xs
   _ : xs -> xs
   []     -> xs
+
+pop :: [a] -> Maybe (a, [a])
+pop xs = match xs
+  x : xs -> Some (x, xs)
+  []     -> None
 
 last :: [a] -> Maybe a
 last xs = match xs
@@ -114,6 +124,11 @@ all f xs = match xs
     true -> all f xs
     false -> false
   [] -> true
+
+range :: int -> int -> [int]
+range start end = match start < end
+  true -> start : range (start + 1) end
+  false -> []
 
 sum :: t a -> a where t :: Fold where a :: Add + Zero
 sum xs = fold zero (+) xs

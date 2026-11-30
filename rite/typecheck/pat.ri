@@ -1,15 +1,22 @@
 import 'rite:diagnostic'
 import 'rite:parse/pat'
 import 'rite:typecheck/type'
+import 'rite:typecheck/adt'
 import 'rite:typecheck/env'
 import 'rite:typecheck'
 
 type TcPat =
   | TcPatBind TcBindPat
+  | TcPatCons TcConsPat
   | TcPatError
 
 type TcBindPat = TcBindPat {
   name :: Maybe Name
+}
+
+type TcConsPat = TcConsPat {
+  name :: Name
+  args :: [TcPat]
 }
 
 tcPatUp :: AstPat -> Type -> Tc TcPat
@@ -27,15 +34,142 @@ tcPatDown ast =
     _ -> panic ('unimplemented pat ' + show ast)
 
 tcVarPatDown ast span =
-  let name <- newName
-    <| NameVar
-    <| name ast
-    <| Some span
+  let found <- findValue (name ast)
 
-  bindName name
+  match found, (found |> map (kind \> (==) NameVariant) |> or false)
+    Some found, true ->
+      let cons <- getCons found
+      let ty = New (adt cons)
 
-  let pat = TcBindPat {
-    name = Some name
-  }
+      let adt <- getAdt (adt cons)
 
-  pure <| TcPatBind pat, Var name
+      let ty, subst <- args adt
+        |> mfold (ty, default) \arg ty, subst.
+          let arg, map <- instantiateWith subst (Var arg)
+          pure (App ty arg, map)
+
+      match len (args cons) == len (args ast)
+        true ->
+          let args <- args cons
+            |> zip (args ast)
+            |> map \ty, arg.
+              let ty, _ <- instantiateWith subst ty
+              tcPatUp arg ty
+            |> sequence
+
+          let pat = TcConsPat {
+            name = found
+            args = args
+          }
+
+          pure <| TcPatCons pat, ty
+
+        false ->
+          'wrong number of arguments'
+            |> error
+            |> label span 'in pattern found here'
+            |> fail
+
+          pure <| TcPatError, ty
+
+    _ ->
+      let name <- newName
+        <| NameVar
+        <| name ast
+        <| Some span
+
+      bindName name
+
+      let pat = TcBindPat {
+        name = Some name
+      }
+
+      pure <| TcPatBind pat, Var name
+
+type ExPat =
+  | ExWild
+  | ExCons ExCons [ExPat]
+
+type ExCons =
+  | ExStr str
+  | ExInt int
+  | ExAdt Name
+
+impl Eq ExCons
+  (==) x y = match x, y
+    ExStr x, ExStr y -> x == y
+    ExInt x, ExInt y -> x == y
+    ExAdt x, ExAdt y -> x == y
+    _ -> false
+
+exPat :: TcPat -> ExPat
+exPat pat = match pat
+  TcPatBind pat -> ExWild
+  TcPatCons pat -> ExCons (name pat |> ExAdt) (args pat |> map exPat)
+  TcPatError -> ExWild
+
+isPatUseful :: ExPat -> [[ExPat]] -> Tc bool
+isPatUseful pat mat = isRowUseful [pat] mat
+
+isRowUseful :: [ExPat] -> [[ExPat]] -> Tc bool
+isRowUseful row mat = match row
+  [] -> mat |> all (not <\ empty) |> pure
+  pat : row' -> match pat
+    ExCons cons args ->
+      let mat = specializeMat cons (len args) mat
+      let row <- specializeRow cons (len args) row
+        |> assertSome
+
+      isRowUseful row mat
+
+    ExWild -> match matAdt mat
+      Some name ->
+        let adt <- getCons name
+          |> map adt
+          >>= getAdt
+
+        cons adt
+          |> map \name.
+            let cons <- getCons name
+            let arity = len (args cons)
+            let cons = ExAdt name
+
+            let mat = specializeMat cons arity mat
+            let row <- specializeRow cons arity row
+              |> assertSome
+
+            isRowUseful row mat
+          |> sequence
+          |> map (any \x. x)
+
+      None ->
+        let mat = matDefault mat
+        isRowUseful row' mat
+
+matAdt mat = mat
+  |> map head
+  |> flatten
+  |> map \pat. match pat
+    ExCons (ExAdt name) _ -> Some name
+    _ -> None
+  |> flatten
+  |> head
+
+matDefault mat = mat
+  |> filter \row. match head row
+    Some ExWild -> true
+    _ -> false
+  |> map tail
+
+specializeMat cons arity mat =
+  mat |> map (specializeRow cons arity) |> flatten
+
+specializeRow cons arity row = match row
+  [] -> None
+
+  ExWild : row -> Some <| (range 0 arity |> map \_. ExWild) <> row
+
+  ExCons cons' args : row ->
+    match cons == cons'
+      true -> Some <| args <> row
+      false -> None

@@ -308,18 +308,21 @@ regTrait mod stmt span =
   }
 
 tcUnion reg = scopeMod (mod reg) <|
-  let ty = Adt (name reg)
+  let ty = New (name reg)
   setSubst (name reg) ty
 
-  let ty <- args reg
-    |> mfold ty \arg ty.
-      let name <- newName
-        <| NameType
-        <| arg
-        <| None
+  let tyArgs <- args reg
+    |> map \arg. newName NameType arg None
+    |> sequence
 
+  setAdt (name reg) <| Adt {
+    cons = variants reg |> map name
+    args = tyArgs
+  }
+
+  let ty <- tyArgs
+    |> mfold ty \name ty.
       bindName name
-
       pure <| App ty (Var name)
 
   variants reg
@@ -329,6 +332,7 @@ tcUnion reg = scopeMod (mod reg) <|
         |> sequence
 
       setCons (name variant) <| Cons {
+        adt  = name reg
         args = args
       }
 

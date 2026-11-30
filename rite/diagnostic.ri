@@ -86,6 +86,13 @@ failure diagnostic =
     diagnostics = [diagnostic]
   }
 
+emission :: Diagnostic -> Report
+emission diagnostic =
+  Report {
+    isFailure   = false
+    diagnostics = [diagnostic]
+  }
+
 impl Show Span
   show span =
     show (start span)
@@ -93,6 +100,21 @@ impl Show Span
       + show (end span)
       + ':'
       + path (source span)
+
+dummySource :: Source
+dummySource =
+  Source {
+    path     = 'dummy'
+    contents = 'dummy'
+  }
+
+dummySpan :: Span
+dummySpan =
+  Span {
+    source = dummySource
+    start  = 0
+    end    = 0
+  }
 
 spanText :: Span -> str
 spanText span =

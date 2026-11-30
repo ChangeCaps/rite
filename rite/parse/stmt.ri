@@ -105,7 +105,7 @@ astDefStmt = spanned (\f s. f s) <|
   let name <- ident
 
   let def =
-    let args <- many0 astPat
+    let args <- many0 (astPat false)
 
     symbol '='
 
@@ -191,7 +191,7 @@ astImplMembers =
 astImplMethod =
   let name, args, expr, span <- spanned (,) <|
     let name <- ident
-    let args <- many0 astPat
+    let args <- many0 (astPat false)
     symbol '='
     let expr <- astExprRecover
     pure <| name, args, expr

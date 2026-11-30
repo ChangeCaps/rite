@@ -1,7 +1,9 @@
-type Unit = Unit
+type Maybe a = Some a | None
+type Bool = True | False
 
-fib x = Unit
+type T a b = T a b
 
-main =
-  let x = fib 0
-  x
+main = match T True True
+  T True a -> 1
+  T a True -> 2
+  T False False -> 3

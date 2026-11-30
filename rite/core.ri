@@ -21,8 +21,11 @@ type Lit =
   | Real real
 
 type Case =
-  | CaseCons [Id [Id] Expr]
-  | CaseLit [Lit Expr]
+  | CaseCons [Id, [Id], Expr]
+  | CaseLit [Lit, Expr]
+
+impl Eq Id
+  (==) (Id _ x) (Id _ y) = x == y
 
 impl Hash Id
   hash (Id _ unique) = hash unique
@@ -61,17 +64,12 @@ showPrec p expr =
     Lit lit -> show lit
 
     Lam var expr ->
-      let expr = showPrec 0 expr
-
-      match isMultiline expr
-        true -> '\\' + show var + '.\n' + indent expr
-          |> paren 0
-
-        false -> '\\' + show var + '. ' + expr
-          |> paren 0
+      '\\' + show var + '.'
+        + indentMultiline (showPrec 0 expr)
+        |> paren 0
 
     App lam arg ->
-      showPrec 2 lam + ' ' + showPrec 2 arg
+      showPrec 2 lam + ' ' + showPrec 1 arg
         |> paren 1
 
     Let in var out ->
@@ -86,9 +84,30 @@ showPrec p expr =
         |> join ' '
         |> paren 1
 
-    Case in case default -> 'case'
+    Case in case default ->
+      let alts = match case
+        CaseCons alts -> alts
+          |> map \id, args, expr.
+            (id : args |> map show |> join ' ')
+              + ' ->' + indentMultiline (showPrec 0 expr)
+        CaseLit alts -> alts
+          |> map \lit, expr.
+            show lit + ' ->' + indentMultiline (showPrec 0 expr)
+
+      let alts = match default
+        Some default ->
+          let default = '_ ->' + indentMultiline (showPrec 0 default)
+          alts <> [default]
+        None -> alts
+
+      'case ' + showPrec 2 in + '\n' + indent (join '\n' alts)
 
 isMultiline s = len (split '\n' s) > 1
+
+indentMultiline s =
+  match isMultiline s
+    true -> '\n' + indent s
+    false -> ' ' + s
 
 indent = split '\n'
   \> map ((+) '  ')

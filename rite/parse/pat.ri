@@ -22,15 +22,36 @@ astPatSpan pat = match pat
   AstPatVar _ span -> span
   AstPatError span -> span
 
-astPat :: Parser AstPat
-astPat = astVarPat
+astPatRecover :: bool -> Parser AstPat
+astPatRecover allowCons = recover AstPatError (astPat allowCons)
 
-astVarPat :: Parser AstPat
-astVarPat = spanned AstPatVar <|
-  let name <- ident
+astPat :: bool -> Parser AstPat
+astPat allowCons = astTermPat allowCons
 
-  pure <| AstVarPat {
-    name = name
-    args = []
-  }
+astTermPat allowCons = astParenPat <|> astVarPat allowCons
+
+astParenPat =
+  symbol '('
+  let pat <- astPat true
+  symbol ')'
+  pure pat
+
+astVarPat allowCons = spanned AstPatVar <|
+  match allowCons
+    true ->
+      let name <- ident
+      let args <- many0 (astTermPat false)
+
+      pure <| AstVarPat {
+        name = name
+        args = args
+      }
+
+    false ->
+      let name <- ident
+
+      pure <| AstVarPat {
+        name = name
+        args = []
+      }
 

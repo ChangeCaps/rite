@@ -12,14 +12,15 @@ import 'rite:typecheck/env'
 import 'rite:typecheck'
 
 type TcExpr =
-  | TcExprLit  TcLitExpr
-  | TcExprVar  TcVarExpr
-  | TcExprDef  TcDefExpr
-  | TcExprLet  TcLetExpr
-  | TcExprLam  TcLamExpr
-  | TcExprApp  TcAppExpr
-  | TcExprMeth TcMethExpr
-  | TcExprCons TcConsExpr
+  | TcExprLit   TcLitExpr
+  | TcExprVar   TcVarExpr
+  | TcExprDef   TcDefExpr
+  | TcExprLet   TcLetExpr
+  | TcExprLam   TcLamExpr
+  | TcExprApp   TcAppExpr
+  | TcExprMeth  TcMethExpr
+  | TcExprCons  TcConsExpr
+  | TcExprMatch TcMatchExpr
   | TcExprError
 
 type TcLitExpr = TcLitExpr {
@@ -64,17 +65,28 @@ type TcConsExpr = TcConsExpr {
   name :: Name
 }
 
+type TcMatchExpr = TcMatchExpr {
+  in   :: TcExpr
+  arms :: [TcMatchArm]
+}
+
+type TcMatchArm = TcMatchArm {
+  pat  :: TcPat
+  expr :: TcExpr
+}
+
 impl Show TcExpr
   show x = match x
-    TcExprLit  _ -> 'Lit'
-    TcExprVar  _ -> 'Var'
-    TcExprDef  _ -> 'Def'
-    TcExprLet  _ -> 'Let'
-    TcExprLam  _ -> 'Lam'
-    TcExprApp  _ -> 'App'
-    TcExprMeth _ -> 'Meth'
-    TcExprCons _ -> 'Cons'
-    TcExprError  -> 'Error'
+    TcExprLit   _ -> 'Lit'
+    TcExprVar   _ -> 'Var'
+    TcExprDef   _ -> 'Def'
+    TcExprLet   _ -> 'Let'
+    TcExprLam   _ -> 'Lam'
+    TcExprApp   _ -> 'App'
+    TcExprMeth  _ -> 'Meth'
+    TcExprCons  _ -> 'Cons'
+    TcExprMatch _ -> 'Match'
+    TcExprError   -> 'Error'
 
 tcExprUp :: AstExpr -> Type -> Tc TcExpr
 tcExprUp ast ty =
@@ -106,11 +118,12 @@ tcExprArgsDown expr args =
 tcExprDown :: AstExpr -> Tc (TcExpr, Type)
 tcExprDown ast =
   match ast
-    AstExprLit ast span -> tcLitExprDown ast span
-    AstExprVar ast span -> tcVarExprDown ast span
-    AstExprLet ast span -> tcLetExprDown ast span
-    AstExprLam ast span -> tcLamExprDown ast span
-    AstExprApp ast span -> tcAppExprDown ast span
+    AstExprLit   ast span -> tcLitExprDown ast span
+    AstExprVar   ast span -> tcVarExprDown ast span
+    AstExprLet   ast span -> tcLetExprDown ast span
+    AstExprLam   ast span -> tcLamExprDown ast span
+    AstExprApp   ast span -> tcAppExprDown ast span
+    AstExprMatch ast span -> tcMatchExprDown ast span
     _ -> panic ('unimplemented expr ' + show ast)
 
 tcLitExprDown ast span =
@@ -124,7 +137,7 @@ tcLitExprDown ast span =
   pure <| TcExprLit expr, ty
 
 tcVarExprDown ast span =
-  findValue (name ast) span >>=
+  getValue (name ast) span >>=
     map tcNameExpr \> or (tcErrorExpr (name ast) span)
 
 tcLetExprDown ast span =
@@ -162,6 +175,51 @@ tcAppExprDown ast span =
   }
 
   pure <| TcExprApp expr, outTy
+
+tcMatchExprDown ast span =
+  let in, inTy <- tcExprDown (in ast)
+  let outTy <- newTypeVar '' (Some span)
+
+  let arms <- arms ast
+    |> map \arm.
+      let pat  <- tcPatUp (pat arm) inTy
+      let expr <- tcExprUp (expr arm) outTy
+
+      pure <| TcMatchArm {
+        pat  = pat
+        expr = expr
+      }
+    |> sequence
+
+  let mat <- arms |> mfold [] \arm mat.
+    let exPat = exPat (pat arm)
+
+    let isUseful <- isPatUseful exPat mat
+    match isUseful
+      true -> pure ()
+      false -> 'unreachable pattern'
+        |> warning
+        |> label span 'no value can reach this'
+        |> notify
+
+    pure <| [exPat] : mat
+
+  let isExhaustive <- isPatUseful ExWild mat
+    |> map not
+
+  match isExhaustive
+    true -> pure ()
+    false -> 'non-exhaustive patterns'
+      |> error
+      |> label span 'found in match here'
+      |> fail
+
+  let expr = TcMatchExpr {
+    in   = in
+    arms = arms
+  }
+
+  pure <| TcExprMatch expr, outTy
 
 tcNameExpr name =
   match kind name

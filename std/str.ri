@@ -35,7 +35,7 @@ chars s =
 
   match len c
     0 -> []
-    len -> take len s : chars (skip len s)
+    len -> chars (skip len s) <> [take len s]
 
 has :: str -> str -> bool
 has x s = isSome (find x s)

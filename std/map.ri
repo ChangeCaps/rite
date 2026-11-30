@@ -20,6 +20,13 @@ set key value map = setHashed (hash key) key value map
 get :: k -> Map k v -> Maybe v where k :: Eq + Hash
 get key map = getHashed (hash key) key map
 
+pairs :: Map k v -> [k, v]
+pairs map = match map
+  Empty -> []
+  Node node -> [key node, value node]
+    <> pairs (lhs node)
+    <> pairs (rhs node)
+
 newMapNode :: int -> k -> v -> MapNode k v
 newMapNode hash key value = MapNode {
   keyHash = hash
